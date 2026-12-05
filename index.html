@@ -94,6 +94,11 @@ label.l{display:block;font-size:13px;font-weight:600;color:var(--mute);margin:12
 .bksel{display:flex;flex-direction:column;gap:6px;margin-top:12px}
 .bkrow{display:flex;gap:8px;align-items:center;padding:8px 10px;border:1px solid var(--rule);border-radius:10px}
 .bkn{width:24px;height:24px;border-radius:12px;background:var(--lime);color:var(--limeink);display:grid;place-items:center;font-size:12px;font-weight:700}
+.mcar{display:flex;gap:12px;overflow-x:auto;scroll-snap-type:x mandatory;padding:4px 2px 12px;-webkit-overflow-scrolling:touch}
+.mtile{flex:none;width:150px;scroll-snap-align:start;border:1px solid var(--rule);border-radius:12px;background:var(--card);padding:6px;display:flex;flex-direction:column;gap:6px;cursor:pointer;color:var(--ink);font:inherit;text-align:left}
+.mtile img{width:100%;height:190px;object-fit:cover;object-position:top;border-radius:8px;background:#fff;display:block}
+.mph{height:190px;display:grid;place-items:center;border-radius:8px;background:var(--paper);font-weight:700;color:var(--mute)}
+.mcap{font-size:12px;line-height:1.3;max-height:3.9em;overflow:hidden}
 .ccard{text-align:left;border:1px solid var(--rule);border-radius:14px;padding:16px;background:var(--card);cursor:pointer;display:flex;flex-direction:column;gap:6px}
 .ccard h3{font-size:22px}
 .tier{font-size:11px;font-weight:700;border-radius:4px;padding:1px 6px;align-self:flex-start}
@@ -281,6 +286,7 @@ tr.click{cursor:pointer}
   <section class="sec" id="v-files" hidden>
     <div class="bar"><h2 style="font-size:36px">Files</h2><span class="hint" id="fcount"></span></div>
     <input class="f" id="fq" type="search" placeholder="Search by company or file name, event, or what they advertised">
+    <label class="drop" style="margin-top:10px;padding:14px">Add brochures &amp; cards: each attaches to its company by file name<input type="file" id="fmatch" multiple accept="application/pdf,image/*"></label>
     <div class="chips" id="fevents" style="margin-top:10px"></div>
     <div class="sacts" style="margin-top:8px"><button class="btn ghost sm" id="fbulkbtn" data-act="fbulk">Tag the <span id="fbulkn">0</span> files shown</button></div>
     <div class="panel" id="fbulkbox" hidden style="margin-top:8px"><div class="hint">Search or filter first, then set an event and/or tags for every file in the list. Tags are added; the event replaces any earlier one.</div>

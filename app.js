@@ -350,6 +350,7 @@ function renderDrawer() {
   ${glance(c, ppl, news)}
   <p style="font-family:Newsreader,Georgia,serif;font-size:19px">${esc(c.summary || 'No description yet. Tap Edit to add one.')}</p>
   <div class="chips">${[...(c.technologies || []), ...(c.tags || [])].map(x => `<span class="chip">${esc(x)}</span>`).join('')}</div>
+  ${carouselHtml(c)}
   <dl class="kv">${c.website ? `<dt>Website</dt><dd>${link(c.website)}</dd>` : ''}${c.hq ? `<dt>HQ</dt><dd>${esc(c.hq)}</dd>` : ''}${c.phone ? `<dt>Phone</dt><dd>${esc(c.phone)}</dd>` : ''}${c.email ? `<dt>Email</dt><dd>${esc(c.email)}</dd>` : ''}${c.linkedin ? `<dt>LinkedIn</dt><dd>${link(c.linkedin, 'Company page')}</dd>` : ''}${c.source ? `<dt>Met at</dt><dd>${esc(c.source)}</dd>` : ''}<dt>Added</dt><dd>${esc(fmt(c.addedAt))}</dd>${c.lastScannedAt ? `<dt>Checked</dt><dd>${esc(fmt(c.lastScannedAt))}</dd>` : ''}</dl>
   ${c.capabilities ? `<h4>Capabilities</h4><p>${esc(c.capabilities)}</p>` : ''}
   ${dossierHtml(c)}
@@ -489,6 +490,52 @@ Reply with only JSON in this shape: ${DOSSIER_SHAPE}`;
       await put('changes', { id: uid('chg'), companyId: c.id, type: 'person_update', field: '', value: '', person: { name: ex.name, title: l.title }, reason: `Dossier research lists ${ex.name} as ${l.title} (you have “${ex.title || 'no title'}”).`, url: l.url || '', status: 'pending', createdAt: now() });
   }
 }
+/* ---------- brochures & cards: auto-attach by name, carousel with page-1 thumbnails ---------- */
+const matBase = n => String(n || '').replace(/\.[a-z0-9]{2,5}$/i, '').replace(/\s+-\s+(vendor )?materials.*$/i, '').trim();
+const noParen = t => String(t || '').replace(/\s*\(.*?\)\s*/g, ' ').trim();
+function companyForFile(name) {
+  const b = matBase(name), b1 = norm(b), b2 = norm(noParen(b)); if (!b2) return null;
+  const cs = S.companies.map(c => ({ c, a: norm(c.name), p: norm(noParen(c.name)) }));
+  const hit = cs.find(x => x.a === b1 || x.p === b2 || x.a === b2 || x.p === b1)
+    || cs.filter(x => x.p.length >= 4 && b2.length >= 4 && (b2.startsWith(x.p + ' ') || x.p.startsWith(b2 + ' '))).sort((m, n) => n.p.length - m.p.length)[0];
+  return hit?.c || null;
+}
+const looseFile = f => !f.companyId && !String(f.id).startsWith('pdf-') && !/^(Requirements|Customer logo) - /.test(f.name);
+async function autoAttach(onlyC) {
+  let n = 0;
+  for (const f of S.files) {
+    const misfiled = f.companyId && /vendor materials/i.test(f.name);
+    if (!looseFile(f) && !misfiled) continue;
+    const c = companyForFile(f.name); if (!c || c.id === f.companyId || (onlyC && c.id !== onlyC.id)) continue;
+    const up = { companyId: c.id, event: f.event || (c.events || [])[0] || '' }; Object.assign(f, up); await DB.put('files', f); n++;
+  }
+  return n;
+}
+const thumbUrls = new Map();
+function materialsOf(c) {
+  const media = new Set([c.logoId, c.dossier?.media?.logo?.fileId, ...(c.dossier?.media?.images || []).map(i => i.fileId)].filter(Boolean));
+  return filesOf(c.id).filter(f => !media.has(f.id) && !String(f.id).startsWith('pdf-') && (/^image\//.test(f.type) || /pdf/.test(f.type))).sort((a, b) => String(b.at).localeCompare(String(a.at)));
+}
+function thumbSrc(f) { const b = /^image\//.test(f.type) ? f.blob : f.thumb; if (!b) return ''; if (!thumbUrls.has(f.id)) thumbUrls.set(f.id, URL.createObjectURL(b)); return thumbUrls.get(f.id); }
+function carouselHtml(c) {
+  const ms = materialsOf(c); if (!ms.length) return '';
+  setTimeout(fillThumbs, 60);
+  return `<h4>Brochures &amp; cards <span class="hint" style="font-weight:400">${ms.length} · tap one to show a client</span></h4><div class="mcar">${ms.map(f => { const src = thumbSrc(f); return `<button class="mtile" data-act="view" data-id="${esc(f.id)}" data-thumb="${esc(f.id)}">${src ? `<img src="${src}" alt="">` : `<span class="mph">${/pdf/.test(f.type) ? 'PDF' : 'IMG'}</span>`}<span class="mcap">${esc(matBase(f.name))}${f.event ? ' · ' + esc(f.event) : ''}</span></button>`; }).join('')}</div>`;
+}
+async function pdfThumb(blob) {
+  await ensurePdfjs();
+  const doc = await window.pdfjsLib.getDocument({ data: await blob.arrayBuffer() }).promise, pg = await doc.getPage(1);
+  const vp = pg.getViewport({ scale: Math.min(2, 520 / pg.getViewport({ scale: 1 }).width) }), cv = document.createElement('canvas'); cv.width = vp.width; cv.height = vp.height;
+  await pg.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
+  return await new Promise(r => cv.toBlob(r, 'image/jpeg', 0.82));
+}
+let thumbBusy = false;
+async function fillThumbs() {
+  if (thumbBusy) return; thumbBusy = true;
+  try { for (const el of [...document.querySelectorAll('[data-thumb]')]) { const f = S.files.find(x => x.id === el.dataset.thumb); if (!f || /^image\//.test(f.type) || f.thumb || f.thumbFailed || !el.querySelector('.mph')) continue;
+      try { f.thumb = await pdfThumb(f.blob); await DB.put('files', f); const img = document.createElement('img'); img.src = thumbSrc(f); img.alt = ''; el.querySelector('.mph')?.replaceWith(img); } catch { f.thumbFailed = true; } } }
+  finally { thumbBusy = false; }
+}
 let dossCtl = null;
 async function runDossiers(manual, onlyId) {
   if (S.dossRunning || !hasKey()) return;
@@ -500,7 +547,7 @@ async function runDossiers(manual, onlyId) {
   for (const c of q) {
     if (dossCtl.signal.aborted || !navigator.onLine) break;
     S.dossCurrent = c.id; st.textContent = `Building dossiers ${done + 1}/${q.length}: ${c.name}…`; render();
-    try { await buildDossier(c, dossCtl.signal); done++; }
+    try { await buildDossier(c, dossCtl.signal); done++; await autoAttach(byId(c.id) || c); }
     catch (e) { if (dossCtl.signal.aborted) break; failed++; lastErr = e.message; if (/cap|API key|rate/.test(e.message)) break; }
   }
   S.dossRunning = false; S.dossCurrent = null;
@@ -557,12 +604,20 @@ function renderFiles() {
   const words = String(S.fq || '').toLowerCase().split(/\s+/).filter(Boolean);
   const list = S.files.filter(f => (!S.fev || f.event === S.fev) && (!S.ftype || (S.ftype === 'pdf' ? /pdf/.test(f.type) : /^image\//.test(f.type))) && words.every(w => (f.name + ' ' + (byId(f.companyId)?.name || '') + ' ' + (f.event || '') + ' ' + (f.advertised || '') + ' ' + (f.tags || []).join(' ')).toLowerCase().includes(w))); S.fshown = list.map(f => f.id);
   $('#fbulkn').textContent = list.length; $('#fbulkbtn').hidden = !list.length;
-  const groups = {}; for (const f of list) (groups[f.companyId] = groups[f.companyId] || []).push(f);
+  const loose = list.filter(looseFile), opts = S.companies.slice().sort((a, b) => String(a.name).localeCompare(String(b.name))).map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('');
+  const looseHtml = loose.length ? `<div class="fgroup"><h3>Not matched to a company (${loose.length})</h3><p class="hint">Pick the company for each one.</p>${loose.map(f => `<div class="item" style="display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap"><span><b>${esc(f.name)}</b></span><select class="f" style="max-width:300px" data-assign="${esc(f.id)}"><option value="">Attach to…</option>${opts}</select></div>`).join('')}</div>` : '';
+  const groups = {}; for (const f of list.filter(f => !looseFile(f))) (groups[f.companyId] = groups[f.companyId] || []).push(f);
   const ids = Object.keys(groups).sort((a, b) => String(byId(a)?.name || '').localeCompare(String(byId(b)?.name || '')));
   $('#fcount').textContent = `${list.length} files · ${ids.length} companies`;
-  $('#flist').innerHTML = ids.map(id => `<div class="fgroup"><h3>${esc(byId(id)?.name || 'Client briefs & requirements')}<button class="btn ghost sm" data-act="open" data-id="${esc(id)}">Profile</button></h3>${fileCards(groups[id].sort((a, b) => String(b.at).localeCompare(String(a.at))).map(f => f.id))}</div>`).join('') || `<div class="empty"><h3>No files${words.length ? ' match' : ' yet'}.</h3><p>Brochures, PDFs and card photos you scan are kept here, by company.</p></div>`;
+  $('#flist').innerHTML = looseHtml + ids.map(id => `<div class="fgroup"><h3>${esc(byId(id)?.name || 'Client briefs & requirements')}<button class="btn ghost sm" data-act="open" data-id="${esc(id)}">Profile</button></h3>${fileCards(groups[id].sort((a, b) => String(b.at).localeCompare(String(a.at))).map(f => f.id))}</div>`).join('') || `<div class="empty"><h3>No files${words.length ? ' match' : ' yet'}.</h3><p>Brochures, PDFs and card photos you scan are kept here, by company.</p></div>`;
 }
 $('#fq').addEventListener('input', e => { S.fq = e.target.value; renderFiles(); });
+document.addEventListener('change', async e => {
+  if (e.target.dataset?.assign) { const f = S.files.find(x => x.id === e.target.dataset.assign), c = byId(e.target.value); if (f && c) { Object.assign(f, { companyId: c.id, event: f.event || (c.events || [])[0] || '' }); await DB.put('files', f); toast(`Attached to ${c.name}`); renderFiles(); } return; }
+  if (e.target.id !== 'fmatch') return; const fs = [...e.target.files]; let ok = 0, miss = 0;
+  for (const f of fs) { const c = companyForFile(f.name); await storeFile(f, c?.id || '', undefined, { event: c ? (c.events || [])[0] : '' }); c ? ok++ : miss++; }
+  S.files = await DB.all('files'); e.target.value = ''; toast(`${ok} attached to their companies${miss ? `; ${miss} to place by hand` : ''}`); renderFiles();
+});
 $('#ftype').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { S.ftype = b.dataset.t; renderFiles(); } });
 $('#topask').addEventListener('submit', e => { e.preventDefault(); const v = $('#topq').value; $('#topq').value = ''; $('#topq').blur(); ask(v); });
 
@@ -597,9 +652,13 @@ async function addPerson(cid, p, event) {
 function addModeNote() { $('#addmode').textContent = hasKey() ? 'Business cards, flyers, brochures, booth photos and PDFs. Claude reads them and drafts entries for you to check.' : 'Without an API key, PDF text is pulled out on this device and pre-filled for you to finish. Photos are attached as files. Add a key in Settings to have Claude read everything.'; }
 let pdfReady = null;
 const loadScript = src => new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = rej; document.head.appendChild(s); });
+// PDF reader bundled with the app (works offline)
+async function ensurePdfjs() {
+  if (!pdfReady) pdfReady = (async () => { const m = await import(new URL('pdfjs.min.mjs', location.href).href); m.GlobalWorkerOptions.workerSrc = new URL('pdfjs.worker.min.mjs', location.href).href; window.pdfjsLib = m; })();
+  try { await pdfReady; } catch (e) { pdfReady = null; throw e; }
+}
 async function pdfText(file) {
-  if (!pdfReady) pdfReady = (async () => { await loadScript('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js'); await loadScript('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js'); })();
-  await pdfReady;
+  await ensurePdfjs();
   const doc = await window.pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise; let text = '';
   for (let i = 1; i <= Math.min(doc.numPages, 20); i++) { const tc = await (await doc.getPage(i)).getTextContent(); text += tc.items.map(x => x.str).join(' ') + '\n'; }
   return text;
@@ -856,7 +915,7 @@ $('#export').addEventListener('click', async () => {
   const st = $('#bstatus'); st.textContent = 'Building backup…';
   try {
     const enc = new TextEncoder(), entries = [];
-    const meta = { version: 1, exportedAt: now(), companies: S.companies, people: S.people, news: S.news, changes: S.changes, briefings: S.briefings, projects: S.projects, files: S.files.filter(f => !String(f.id).startsWith('pdf-')).map(({ blob, ...f }) => ({ ...f, path: 'files/' + f.id })), settings: { ...S.settings, apiKey: '' } };
+    const meta = { version: 1, exportedAt: now(), companies: S.companies, people: S.people, news: S.news, changes: S.changes, briefings: S.briefings, projects: S.projects, files: S.files.filter(f => !String(f.id).startsWith('pdf-')).map(({ blob, thumb, thumbFailed, ...f }) => ({ ...f, path: 'files/' + f.id })), settings: { ...S.settings, apiKey: '' } };
     entries.push({ name: 'bullpen.json', data: enc.encode(JSON.stringify(meta)) });
     for (const f of S.files.filter(f => !String(f.id).startsWith('pdf-'))) entries.push({ name: 'files/' + f.id, data: new Uint8Array(await f.blob.arrayBuffer()) });
     const zip = makeZip(entries), name = `bullpen-backup-${new Date().toISOString().slice(0, 10)}.zip`, file = new File([zip], name, { type: 'application/zip' });
@@ -880,7 +939,8 @@ $('#import').addEventListener('change', async e => {
     for (const c of data.projects || []) if (c?.id) await put('projects', c);
     for (const fm of data.files || []) { const b = blobs[fm.path || 'files/' + fm.id]; if (fm?.id && b) await put('files', { ...fm, blob: new Blob([b], { type: fm.type || '' }) }); }
     if (data.settings) { S.settings = { ...S.settings, ...data.settings, apiKey: S.settings.apiKey }; await setMeta('settings', S.settings); }
-    st.textContent = `Imported ${n} companies, ${(data.people || []).length} people, ${Object.keys(blobs).length} files.`; render(); fillSettings();
+    S.files = await DB.all('files'); const att = await autoAttach();
+    st.textContent = `Imported ${n} companies, ${(data.people || []).length} people, ${Object.keys(blobs).length} files${att ? `; ${att} brochures attached to their companies` : ''}.`; render(); fillSettings();
   } catch (err) { st.textContent = 'Import failed: ' + err.message; }
   e.target.value = '';
 });
@@ -1826,6 +1886,7 @@ $('#today').textContent = new Date().toLocaleDateString(undefined, { weekday: 'l
   for (const s of ['companies', 'people', 'news', 'changes', 'files', 'briefings', 'projects']) S[s] = await DB.all(s);
   for (const m of await DB.all('meta')) S.meta[m.id] = m.v;
   S.settings = { ...DEFAULTS, ...(S.meta.settings || {}) };
+  try { await autoAttach(); } catch {}
   if ($('#aevent') && S.meta.lastEvent) $('#aevent').value = S.meta.lastEvent; if (S.meta.lastBatchTags) $('#abtags').value = S.meta.lastBatchTags; fillEvList();
   applyTheme(S.settings.theme || 'auto');
   try { if (navigator.storage?.persist && !(await navigator.storage.persisted())) await navigator.storage.persist(); } catch {}
