@@ -8,7 +8,7 @@ const safeUrl = u => { u = String(u || '').trim(); if (u && !/^[a-z]+:/i.test(u)
 const link = (u, t) => { const s = safeUrl(u); return s ? `<a href="${esc(s)}" target="_blank" rel="noopener">${esc(t || s.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, ''))}</a>` : esc(t || u || ''); };
 const now = () => new Date().toISOString();
 const uid = s => (String(s || 'x').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'x') + '-' + Math.random().toString(36).slice(2, 7);
-const APP_VERSION = '44 (Dec 5, 2026)';
+const APP_VERSION = '45 (Dec 5, 2026)';
 const norm = s => String(s || '').toLowerCase().replace(/[,.]|\b(inc|llc|ltd|corp|corporation|co|company|technologies|technology)\b/g, '').replace(/\s+/g, ' ').trim();
 const fmt = d => { if (/^\d{4}-\d\d$/.test(String(d))) return new Date(d + '-15T12:00:00').toLocaleDateString(undefined, { month: 'short', year: 'numeric' }); const t = /^\d{4}-\d\d-\d\d$/.test(String(d)) ? new Date(d + 'T12:00:00') : new Date(d); return isNaN(t) ? '' : t.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }); };
 const days = d => (Date.now() - new Date(d).getTime()) / 864e5;
@@ -1081,7 +1081,7 @@ $('#import').addEventListener('change', async e => {
 /* ---------- client briefs: research → review → fillable PDF → read the reply ---------- */
 const BRIEF_SHAPE = `{"title":"short client-facing title, e.g. Your flight simulator: the companies that can build it","requirement":"2-3 sentences restating the need in the client's terms, ending by inviting corrections","landscape":[{"lead":"short bold lead","text":"one or two sentences of industry or requirement background"}],"layers":[{"name":"capability area, 1-3 words","detail":"3-6 words"}],"candidates":[{"company_id":"Bullpen id, or empty if not in the Bullpen","name":"","layer":"one of the layer names","location":"city, state or country","website":"","what":"1-2 sentences: what they offer for THIS need","standout":"one short verifiable fact: customers, contracts, certifications","lead":false,"source":"https://… for companies not in the Bullpen"}],"questions":["question 1","question 2"],"considered":[{"company_id":"Bullpen id or empty","name":"","reason":"one courteous, factual sentence on why it was not shortlisted for this need"}],"gotchas":["client-facing tip from experience"],"internalNotes":[{"company":"candidate name or empty","project":"past project name","note":"for the LimeOwl owner only"}],"screened":0}`;
 const BRIEF_SYS = () => `You prepare PRELIMINARY PARTNER BRIEFS for LimeOwl Training Technologies, LLC, a one-person broker of training technology. The brief is emailed to a client so they can (1) see that LimeOwl understands the requirement and the market and (2) say which candidate companies they prefer, before LimeOwl requests quotes.
-Rules: no pricing or cost figures; no vendor contact details; no LimeOwl internal notes; write for the client in confident plain English, as "we". Never use abbreviations or acronyms anywhere in the brief: write every term out in full ("Federal Aviation Administration", "flight training device", "Program Executive Office for Simulation, Training and Instrumentation", "virtual reality"), including in candidate descriptions, landscape notes and things to plan for. Company and product names stay exactly as the company writes them. Every fact must come from the Bullpen record or a source you found; never invent customers, contracts or numbers.
+Rules: no pricing or cost figures; no vendor contact details; no LimeOwl internal notes; write for the client in confident plain English, as "we". Spell out every abbreviation or acronym the first time it appears in the brief, followed by the acronym in parentheses, e.g. "Federal Aviation Administration (FAA)", "flight training device (FTD)"; after that, use the acronym alone. Never use an acronym that has not been spelled out earlier in the brief (reading order: title, requirement, landscape, things to plan for, then candidates). Company and product names stay exactly as the company writes them. Every fact must come from the Bullpen record or a source you found; never invent customers, contracts or numbers.
 Method: start with the BULLPEN DIRECTORY (use get_company for detail). Use web_search for current industry background and to check facts${'{OUTSIDE}'}. Group candidates into 2-4 capability layers that together deliver the solution. Mark at most one candidate per layer as lead when one clearly fits best. Background ("landscape"): exactly 3 short points a client would find useful (standards, categories, what drives cost and schedule, current trends). Also considered: list the other companies you seriously weighed but did not shortlist (up to 10), each with one courteous, factual reason tied to this requirement (scope, scale, product fit, region, certifications, focus elsewhere). Never disparage a company or guess at problems. Questions: exactly 2, the first asking whether they already prefer or have worked with any of these companies, the second asking for the details LimeOwl needs before contacting vendors.
 Your final message must be only JSON in this shape: ${BRIEF_SHAPE}
 "screened" is how many companies you considered in total. Today is ${new Date().toDateString()}.
@@ -1165,12 +1165,39 @@ function briefsView() {
   $('#beditor').innerHTML = open ? editorHtml(open) : '';
   $('#beditor').hidden = !open;
 }
+// Abbreviations left in a client brief (customers may not know them)
+const BRIEF_SKIP = new Set(['name', 'companyId', 'url', 'source', 'website', 'id', 'kind', 'choice', 'lead', 'include']);
+function walkStrings(o, fn, key = '') { if (typeof o === 'string') return BRIEF_SKIP.has(key) ? o : fn(o); if (Array.isArray(o)) return o.map(x => walkStrings(x, fn, key)); if (o && typeof o === 'object') { const r = {}; for (const [k, v] of Object.entries(o)) r[k] = walkStrings(v, fn, k); return r; } return o; }
+function briefAbbrs(b) {
+  let text = ''; walkStrings(b.data, t => { text += ' \n ' + t; return t; });
+  const names = new Set([b.client, ...(b.data.candidates || []).map(c => c.name), ...(b.data.considered || []).map(c => c.name)].flatMap(n => String(n || '').split(/[\s(),/]+/)));
+  const esc2 = t => t.replace(/[.*+?^${}()|[\]\\/&]/g, '\\$&');
+  return abbrTokens(text).filter(t => !names.has(t) && t !== 'LLC' && t !== 'RFQs' && t !== 'RFQ').filter(t => {
+    const first = text.search(new RegExp(`(?<![A-Za-z])${esc2(t)}(?![A-Za-z])`)), def = text.search(new RegExp(`\\(${esc2(t)}s?\\)`));
+    return def < 0 || first < def; // used before (or without) being spelled out
+  });
+}
+function defineOnFirstUse(data, gl) {
+  const done = new Set(), keys = Object.keys(gl).sort((x, y) => y.length - x.length), e = k => k.replace(/[.*+?^${}()|[\]\\/&]/g, '\\$&');
+  return walkStrings(data, t => {
+    for (const k of keys) {
+      if (done.has(k)) continue;
+      if (new RegExp(`\\(${e(k)}s?\\)`).test(t)) { done.add(k); continue; }
+      const re = new RegExp(`(\\b(?:a|an|A|An) )?(?<![A-Za-z(])${e(k)}(s)?(?![A-Za-z)])`);
+      if (!re.test(t)) continue;
+      t = t.replace(re, (m, art, pl) => { const full = gl[k].replace(/\s*\(.*?\)\s*$/, '') + (pl ? 's' : ''), out = `${full} (${k}${pl ? 's' : ''})`; if (!art) return out; const an = /^[aeiou]/i.test(full), cap = /^A/.test(art); return (cap ? (an ? 'An ' : 'A ') : (an ? 'an ' : 'a ')) + out; });
+      done.add(k);
+    }
+    return t;
+  });
+}
 function editorHtml(b) {
   const d = b.data, layers = d.layers.map(l => l.name);
   const r = b.response;
   return `<div class="panel" style="margin-top:18px"><div class="bar"><h3>${esc(d.title)}</h3><div class="sacts" style="margin:0"><button class="btn lime" data-act="bpdf" data-id="${esc(b.id)}">Create PDF</button><button class="btn ghost sm" data-act="bclose">Close</button></div></div>
   ${r ? responseHtml(b) : ''}
   <p class="hint">Check everything before you send it: the facts came from your Bullpen and the web. Edits save as you go.</p>
+  ${(() => { const ab = briefAbbrs(b); return ab.length ? `<div class="why" style="margin-bottom:10px"><b>Acronyms used before they’re spelled out:</b> ${ab.map(esc).join(', ')}. <button class="btn ghost sm" data-act="bspell" data-id="${esc(b.id)}">Spell them out on first use</button></div>` : ''; })()}
   ${(b.reqFiles || []).length ? `<div class="sacts" style="margin:0 0 8px"><span class="hint">Built from:</span>${fileCards(b.reqFiles)}</div>` : ''}
   <form id="bform" data-id="${esc(b.id)}">
   <div class="cols2"><div><label class="l">Client</label><input class="f" name="client" value="${esc(b.client)}"></div><div><label class="l">Title</label><input class="f" name="title" value="${esc(d.title)}" placeholder="Your title for the brief"></div></div>
@@ -1975,6 +2002,11 @@ document.addEventListener('click', async e => {
       if (!hasKey()) { toast('Add your Claude API key in Settings first.'); return; }
       S.handoff = pick; S.unmatched = []; $('#fmatchst').textContent = ''; location.hash = 'add'; setTimeout(() => { $('#astatus').textContent = `Reading ${pick.length} file${pick.length === 1 ? '' : 's'} from Files…`; $('#aread').click(); }, 300); return; }
     if (a === 'pz') { pdfZoomAction(id); return; }
+    if (a === 'bspell') { const cur = readBriefForm() || S.briefings.find(x => x.id === id); if (!cur) return; t.disabled = true; t.textContent = 'Spelling out…';
+      const toks = briefAbbrs(cur); let text = ''; walkStrings(cur.data, x => { text += ' ' + x; return x; });
+      const pairs = await glossaryFor({ name: cur.client || '' }, text); const gl = Object.fromEntries(pairs.filter(([k]) => toks.includes(k)));
+      const data = defineOnFirstUse(cur.data, gl); await put('briefings', { ...cur, data }); briefsView();
+      const left = toks.filter(k => !(k in gl)); toast(left.length ? `Spelled out ${Object.keys(gl).length} on first use. Couldn’t find a meaning for ${left.join(', ')}: edit those by hand.` : `Spelled out ${Object.keys(gl).length} acronyms on first use.`); return; }
     if (a === 'fullscan') { viewFile(id, true); return; }
     if (a === 'fcheck') { t.disabled = true; try { await checkAllFiles(); } finally { t.disabled = false; } return; }
     if (a === 'fev') { S.fev = id; renderFiles(); return; }
