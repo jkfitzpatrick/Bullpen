@@ -8,6 +8,7 @@ const safeUrl = u => { u = String(u || '').trim(); if (u && !/^[a-z]+:/i.test(u)
 const link = (u, t) => { const s = safeUrl(u); return s ? `<a href="${esc(s)}" target="_blank" rel="noopener">${esc(t || s.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, ''))}</a>` : esc(t || u || ''); };
 const now = () => new Date().toISOString();
 const uid = s => (String(s || 'x').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'x') + '-' + Math.random().toString(36).slice(2, 7);
+const APP_VERSION = '35 (Dec 5, 2026)';
 const norm = s => String(s || '').toLowerCase().replace(/[,.]|\b(inc|llc|ltd|corp|corporation|co|company|technologies|technology)\b/g, '').replace(/\s+/g, ' ').trim();
 const fmt = d => { if (/^\d{4}-\d\d$/.test(String(d))) return new Date(d + '-15T12:00:00').toLocaleDateString(undefined, { month: 'short', year: 'numeric' }); const t = /^\d{4}-\d\d-\d\d$/.test(String(d)) ? new Date(d + 'T12:00:00') : new Date(d); return isNaN(t) ? '' : t.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }); };
 const days = d => (Date.now() - new Date(d).getTime()) / 864e5;
@@ -946,6 +947,7 @@ $('#stheme').addEventListener('click', async e => { const b = e.target.closest('
 
 /* ---------- settings ---------- */
 function fillSettings() {
+  if ($('#appver')) $('#appver').textContent = 'App version ' + APP_VERSION;
   const s = S.settings; $('#skey').value = s.apiKey; $('#smodel').value = s.model; $('#sscan').value = s.scanModel; $('#sbudget').value = s.budget; $('#stool').value = s.searchTool; $('#sdoss').checked = s.autoDossier !== false; $('#stech').value = s.tech; $('#sregs').value = s.regs; $('#sgov').value = s.gov; $('#scad').value = String(s.cadence || 3); $('#oname').value = s.ownerName || ''; $('#oemail').value = s.ownerEmail || ''; $('#ophone').value = s.ownerPhone || '';
   $('#spendline').textContent = `Spent this month: $${spent().toFixed(2)} (estimated from Claude’s usage reports). Set a hard limit too at console.anthropic.com.`;
   navigator.storage?.estimate?.().then(e => { $('#storage').textContent = `Using ${kb(e.usage || 0)} on this device · ${S.companies.length} companies, ${S.people.length} people, ${S.files.length} files, ${S.news.length} stories.`; }).catch(() => {});
@@ -1977,7 +1979,7 @@ $('#today').textContent = new Date().toLocaleDateString(undefined, { weekday: 'l
   try { if (navigator.storage?.persist && !(await navigator.storage.persisted())) await navigator.storage.persist(); } catch {}
   route(); renderLog(); renderDrafts();
   if (S.meta.lastBackup && days(S.meta.lastBackup) > 7 && S.companies.length) toast('It’s been a week since your last backup. Export one from Settings.');
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => {});
   setTimeout(() => runDossiers(false), 4000);
 })();
 })();
