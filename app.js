@@ -8,7 +8,7 @@ const safeUrl = u => { u = String(u || '').trim(); if (u && !/^[a-z]+:/i.test(u)
 const link = (u, t) => { const s = safeUrl(u); return s ? `<a href="${esc(s)}" target="_blank" rel="noopener">${esc(t || s.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, ''))}</a>` : esc(t || u || ''); };
 const now = () => new Date().toISOString();
 const uid = s => (String(s || 'x').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'x') + '-' + Math.random().toString(36).slice(2, 7);
-const APP_VERSION = '37 (Dec 5, 2026)';
+const APP_VERSION = '38 (Dec 5, 2026)';
 const norm = s => String(s || '').toLowerCase().replace(/[,.]|\b(inc|llc|ltd|corp|corporation|co|company|technologies|technology)\b/g, '').replace(/\s+/g, ' ').trim();
 const fmt = d => { if (/^\d{4}-\d\d$/.test(String(d))) return new Date(d + '-15T12:00:00').toLocaleDateString(undefined, { month: 'short', year: 'numeric' }); const t = /^\d{4}-\d\d-\d\d$/.test(String(d)) ? new Date(d + 'T12:00:00') : new Date(d); return isNaN(t) ? '' : t.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }); };
 const days = d => (Date.now() - new Date(d).getTime()) / 864e5;
@@ -530,7 +530,7 @@ async function makeThumb(f) {
   if (/pdf/.test(f.type)) {
     await ensurePdfjs();
     const doc = await window.pdfjsLib.getDocument({ data: await f.blob.arrayBuffer() }).promise, pg = await doc.getPage(1);
-    const vp = pg.getViewport({ scale: Math.min(3, 1600 / pg.getViewport({ scale: 1 }).width) }); cv = document.createElement('canvas'); cv.width = vp.width; cv.height = vp.height;
+    const b0 = pg.getViewport({ scale: 1 }); const vp = pg.getViewport({ scale: Math.min(3, 1600 / b0.width, Math.sqrt(4.5e6 / (b0.width * b0.height))) }); cv = document.createElement('canvas'); cv.width = vp.width; cv.height = vp.height;
     const cx = cv.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, cv.width, cv.height); await pg.render({ canvasContext: cx, viewport: vp }).promise;
   } else {
     const bmp = await createImageBitmap(f.blob), k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height)); cv = document.createElement('canvas'); cv.width = Math.round(bmp.width * k); cv.height = Math.round(bmp.height * k); cv.getContext('2d').drawImage(bmp, 0, 0, cv.width, cv.height);
@@ -616,45 +616,63 @@ function viewFile(id, full) {
   v.innerHTML = `<header><b>${esc(f.name)}</b><span class="sacts" style="margin:0">${isPdf ? `<button class="btn ghost sm" data-act="pz" data-id="out" aria-label="Zoom out">−</button><button class="btn ghost sm" data-act="pz" data-id="in" aria-label="Zoom in">+</button><button class="btn ghost sm" data-act="pz" data-id="fit">Fit width</button><button class="btn ghost sm" data-act="pz" data-id="page">Whole page</button>` : ''}<button class="btn ghost sm" data-act="share" data-id="${esc(f.id)}">Share / Save</button><button class="btn sm" data-act="closeview">Close</button></span></header><div class="body">${isImg ? `<img src="${viewUrl}" alt="">` : isPdf ? `<div class="pdfpages" id="pdfpages"><p class="hint" style="color:#ddd">Opening…</p></div>` : `<p class="hint" style="padding:30px">This file type can’t be previewed. Use Share / Save to open it in another app.</p>`}</div>`;
   if (isPdf) renderPdfPages(f, viewUrl);
 }
-// Draws every page (iPad shows only page 1 of a PDF embedded in a page), with zoom
+// PDF viewer: lays out every page, but only draws the pages near the screen and frees the rest,
+// so a 100-page catalog stays within the iPad's memory. A page that fails retries at lower detail.
 let pdfViewTok = 0, PV = null;
 async function renderPdfPages(f, url) {
   const tok = ++pdfViewTok, box = $('#pdfpages');
   try {
     await ensurePdfjs();
-    const doc = await window.pdfjsLib.getDocument({ data: await f.blob.arrayBuffer() }).promise; if (tok !== pdfViewTok) return;
+    const doc = await window.pdfjsLib.getDocument({ data: new Uint8Array(await f.blob.arrayBuffer()), isEvalSupported: false, stopAtErrors: false }).promise; if (tok !== pdfViewTok) return;
     box.innerHTML = ''; const n = doc.numPages, fitW = Math.min((box.clientWidth || 800) - 24, 1100);
     const lab = document.createElement('div'); lab.className = 'hint'; lab.style.cssText = 'color:#ddd;text-align:center;margin-bottom:8px'; lab.textContent = `${n} page${n === 1 ? '' : 's'} · pinch or use − + to zoom`; box.append(lab);
-    PV = { tok, z: 1, fitW, pages: [] };
-    for (let i = 1; i <= n; i++) {
-      if (tok !== pdfViewTok || $('#viewer').hidden) return;
-      const pg = await doc.getPage(i), base = pg.getViewport({ scale: 1 }); const cv = document.createElement('canvas'); box.append(cv);
-      const P = { pg, cv, bw: base.width, bh: base.height, drawn: 0, task: null }; PV.pages.push(P); await drawPdfPage(P);
-    }
-  } catch (e) { if (tok === pdfViewTok && box) box.innerHTML = `<div style="color:#eee;padding:30px;text-align:center"><p>This file couldn’t be drawn here (${esc(e?.message || 'unknown error')}).</p><p><button class="btn sm" data-act="share" data-id="${esc(f.id)}">Open it in another app</button></p></div>`; }
+    PV = { tok, doc, z: 1, fitW, pages: [], fid: f.id };
+    const first = await doc.getPage(1), b1 = first.getViewport({ scale: 1 });
+    for (let i = 1; i <= n; i++) { const slot = document.createElement('div'); slot.className = 'pslot'; box.append(slot); PV.pages.push({ i, slot, bw: b1.width, bh: b1.height, pg: i === 1 ? first : null, drawn: 0, busy: false }); }
+    layoutPdf(); box.onscroll = () => schedulePdfDraw(); schedulePdfDraw(0);
+  } catch (e) { if (tok === pdfViewTok && box) box.innerHTML = `<div style="color:#eee;padding:30px;text-align:center"><p>This file couldn’t be opened here (${esc(e?.message || 'unknown error')}).</p><p><button class="btn sm" data-act="share" data-id="${esc(f.id)}">Open it in another app</button></p></div>`; }
+}
+function layoutPdf() { for (const P of PV.pages) { const w = PV.fitW * PV.z; P.slot.style.width = w + 'px'; P.slot.style.height = (w * P.bh / P.bw) + 'px'; } }
+let pdfDrawT = 0;
+function schedulePdfDraw(ms = 120) { clearTimeout(pdfDrawT); pdfDrawT = setTimeout(drawVisiblePdf, ms); }
+async function drawVisiblePdf() {
+  if (!PV) return; const box = $('#pdfpages'); if (!box || $('#viewer').hidden) return; const tok = PV.tok;
+  const top = box.scrollTop - box.clientHeight, bot = box.scrollTop + box.clientHeight * 2;
+  for (const P of PV.pages) {
+    const y0 = P.slot.offsetTop, y1 = y0 + P.slot.offsetHeight, near = y1 > top && y0 < bot;
+    if (!near) { if (P.drawn) { P.slot.innerHTML = ''; P.drawn = 0; } continue; }
+    if (P.busy) continue; await drawPdfPage(P); if (!PV || PV.tok !== tok) return;
+  }
 }
 async function drawPdfPage(P) {
-  const cssW = PV.fitW * PV.z, dpr = Math.min(window.devicePixelRatio || 1, 2), scale = Math.min(cssW / P.bw * dpr, 4096 / P.bw);
-  P.cv.style.width = cssW + 'px'; if (Math.abs(P.drawn - scale) < 0.01) return;
-  try { P.task?.cancel(); } catch {}
-  const vp = P.pg.getViewport({ scale }), off = document.createElement('canvas'); off.width = vp.width; off.height = vp.height;
-  P.task = P.pg.render({ canvasContext: off.getContext('2d'), viewport: vp });
-  try { await P.task.promise; P.cv.width = off.width; P.cv.height = off.height; P.cv.getContext('2d').drawImage(off, 0, 0); P.drawn = scale; } catch {}
+  const cssW = PV.fitW * PV.z, dpr = Math.min(window.devicePixelRatio || 1, 2);
+  let scale = cssW / P.bw * dpr; const maxPx = 4.5e6; if (P.bw * P.bh * scale * scale > maxPx) scale = Math.sqrt(maxPx / (P.bw * P.bh));
+  if (P.drawn && Math.abs(P.drawn - scale) / scale < 0.15) return;
+  P.busy = true;
+  try {
+    if (!P.pg) { P.pg = await PV.doc.getPage(P.i); const v = P.pg.getViewport({ scale: 1 }); if (Math.abs(v.width - P.bw) > 1 || Math.abs(v.height - P.bh) > 1) { P.bw = v.width; P.bh = v.height; layoutPdf(); } }
+    for (const s of [scale, scale * 0.6, scale * 0.35]) {
+      const vp = P.pg.getViewport({ scale: s }), cv = document.createElement('canvas'); cv.width = Math.floor(vp.width); cv.height = Math.floor(vp.height);
+      const cx = cv.getContext('2d'); if (!cx) { cv.width = cv.height = 0; continue; }
+      try { cx.fillStyle = '#fff'; cx.fillRect(0, 0, cv.width, cv.height); await P.pg.render({ canvasContext: cx, viewport: vp }).promise; P.slot.innerHTML = ''; P.slot.append(cv); P.drawn = scale; return; }
+      catch { cv.width = cv.height = 0; }
+    }
+    P.slot.innerHTML = `<div class="hint" style="padding:20px;text-align:center">Page ${P.i} couldn’t be drawn. <button class="btn ghost sm" data-act="share" data-id="${esc(PV.fid)}">Open the file in another app</button></div>`;
+  } finally { P.busy = false; }
 }
 let pzTimer = 0;
 function setPdfZoom(z, live) {
   if (!PV) return; const box = $('#pdfpages'); if (!box) return;
   const old = PV.z; PV.z = Math.max(0.25, Math.min(5, z));
   const cx = box.scrollLeft + box.clientWidth / 2, cy = box.scrollTop + box.clientHeight / 2, k = PV.z / old;
-  for (const P of PV.pages) P.cv.style.width = PV.fitW * PV.z + 'px';
-  box.scrollLeft = cx * k - box.clientWidth / 2; box.scrollTop = cy * k - box.clientHeight / 2;
-  clearTimeout(pzTimer); pzTimer = setTimeout(async () => { for (const P of PV.pages) await drawPdfPage(P); }, live ? 250 : 0);
+  layoutPdf(); box.scrollLeft = cx * k - box.clientWidth / 2; box.scrollTop = cy * k - box.clientHeight / 2;
+  schedulePdfDraw(live ? 250 : 0);
 }
 function pdfZoomAction(kind) {
   if (!PV) return; const box = $('#pdfpages');
   if (kind === 'in') setPdfZoom(PV.z * 1.35); else if (kind === 'out') setPdfZoom(PV.z / 1.35); else if (kind === 'fit') setPdfZoom(1);
-  else if (kind === 'page') { const P = PV.pages[0]; if (!P) return; const mid = box.scrollTop + box.clientHeight / 2, cur = PV.pages.findIndex(x => x.cv.offsetTop + x.cv.offsetHeight > mid);
-    setPdfZoom((box.clientHeight - 24) / (P.bh * PV.fitW / P.bw)); const t = PV.pages[Math.max(0, cur)]?.cv; if (t) { box.scrollTop = t.offsetTop - 12; box.scrollLeft = 0; } }
+  else if (kind === 'page') { const P = PV.pages[0]; if (!P) return; const mid = box.scrollTop + box.clientHeight / 2, cur = PV.pages.findIndex(x => x.slot.offsetTop + x.slot.offsetHeight > mid);
+    setPdfZoom((box.clientHeight - 24) / (P.bh * PV.fitW / P.bw)); const t = PV.pages[Math.max(0, cur)]?.slot; if (t) { box.scrollTop = t.offsetTop - 12; box.scrollLeft = 0; } schedulePdfDraw(0); }
 }
 document.addEventListener('gesturestart', e => { if (!e.target.closest?.('#pdfpages') || !PV) return; e.preventDefault(); PV.g0 = PV.z; }, { passive: false });
 document.addEventListener('gesturechange', e => { if (!e.target.closest?.('#pdfpages') || !PV || PV.g0 == null) return; e.preventDefault(); setPdfZoom(PV.g0 * e.scale, true); }, { passive: false });
