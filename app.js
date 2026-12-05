@@ -516,25 +516,46 @@ function materialsOf(c) {
   const media = new Set([c.logoId, c.dossier?.media?.logo?.fileId, ...(c.dossier?.media?.images || []).map(i => i.fileId)].filter(Boolean));
   return filesOf(c.id).filter(f => !media.has(f.id) && !String(f.id).startsWith('pdf-') && (/^image\//.test(f.type) || /pdf/.test(f.type))).sort((a, b) => String(b.at).localeCompare(String(a.at)));
 }
-function thumbSrc(f) { const b = /^image\//.test(f.type) ? f.blob : f.thumb; if (!b) return ''; if (!thumbUrls.has(f.id)) thumbUrls.set(f.id, URL.createObjectURL(b)); return thumbUrls.get(f.id); }
+function thumbSrc(f) { const b = f.thumb || (/^image\//.test(f.type) ? f.blob : null); if (!b) return ''; if (!thumbUrls.has(f.id)) thumbUrls.set(f.id, URL.createObjectURL(b)); return thumbUrls.get(f.id); }
 function carouselHtml(c) {
   const ms = materialsOf(c); if (!ms.length) return '';
   setTimeout(fillThumbs, 60);
-  return `<h4>Brochures &amp; cards <span class="hint" style="font-weight:400">${ms.length} · tap one to show a client</span></h4><div class="mcar">${ms.map(f => { const src = thumbSrc(f); return `<button class="mtile" data-act="view" data-id="${esc(f.id)}" data-thumb="${esc(f.id)}">${src ? `<img src="${src}" alt="">` : `<span class="mph">${/pdf/.test(f.type) ? 'PDF' : 'IMG'}</span>`}<span class="mcap">${esc(matBase(f.name))}${f.event ? ' · ' + esc(f.event) : ''}</span></button>`; }).join('')}</div>`;
+  ms.sort((a, b) => (b.card ? 1 : 0) - (a.card ? 1 : 0));
+  return `<h4>Brochures &amp; cards <span class="hint" style="font-weight:400">${ms.length} · tap one to show a client</span></h4><div class="mcar">${ms.map(f => { const src = thumbSrc(f), r = f.ratio || 0.77, w = f.card ? 300 : Math.round(Math.max(130, Math.min(320, 190 * r))); return `<button class="mtile${f.card ? ' card' : ''}" style="width:${w}px" data-act="view" data-id="${esc(f.id)}" data-thumb="${esc(f.id)}">${src ? `<img src="${src}" alt="">` : `<span class="mph">${/pdf/.test(f.type) ? 'PDF' : 'IMG'}</span>`}<span class="mcap">${f.card ? '<b>Card</b> · ' : ''}${esc(matBase(f.name))}${f.event ? ' · ' + esc(f.event) : ''}</span></button>`; }).join('')}</div>`;
 }
-async function pdfThumb(blob) {
-  await ensurePdfjs();
-  const doc = await window.pdfjsLib.getDocument({ data: await blob.arrayBuffer() }).promise, pg = await doc.getPage(1);
-  const vp = pg.getViewport({ scale: Math.min(2, 520 / pg.getViewport({ scale: 1 }).width) }), cv = document.createElement('canvas'); cv.width = vp.width; cv.height = vp.height;
-  await pg.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
-  return await new Promise(r => cv.toBlob(r, 'image/jpeg', 0.82));
+// Render page 1 (or the photo), trim the white space around it, and recognise business cards by shape
+async function makeThumb(f) {
+  let cv;
+  if (/pdf/.test(f.type)) {
+    await ensurePdfjs();
+    const doc = await window.pdfjsLib.getDocument({ data: await f.blob.arrayBuffer() }).promise, pg = await doc.getPage(1);
+    const vp = pg.getViewport({ scale: Math.min(3, 1600 / pg.getViewport({ scale: 1 }).width) }); cv = document.createElement('canvas'); cv.width = vp.width; cv.height = vp.height;
+    const cx = cv.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, cv.width, cv.height); await pg.render({ canvasContext: cx, viewport: vp }).promise;
+  } else {
+    const bmp = await createImageBitmap(f.blob), k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height)); cv = document.createElement('canvas'); cv.width = Math.round(bmp.width * k); cv.height = Math.round(bmp.height * k); cv.getContext('2d').drawImage(bmp, 0, 0, cv.width, cv.height);
+  }
+  // find the content box on a small copy
+  const sw = 240, sh = Math.max(1, Math.round(cv.height * sw / cv.width)), sm = document.createElement('canvas'); sm.width = sw; sm.height = sh; const sx = sm.getContext('2d'); sx.drawImage(cv, 0, 0, sw, sh);
+  const px = sx.getImageData(0, 0, sw, sh).data; let x0 = sw, y0 = sh, x1 = -1, y1 = -1;
+  for (let y = 0; y < sh; y++) for (let x = 0; x < sw; x++) { const i = (y * sw + x) * 4; if (Math.min(px[i], px[i + 1], px[i + 2]) < 228) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; } }
+  let out = cv, frac = 1;
+  if (x1 > x0 && y1 > y0) {
+    const m = 0.015, X0 = Math.max(0, (x0 / sw - m)) * cv.width, Y0 = Math.max(0, (y0 / sh - m)) * cv.height, X1 = Math.min(1, ((x1 + 1) / sw + m)) * cv.width, Y1 = Math.min(1, ((y1 + 1) / sh + m)) * cv.height;
+    frac = (X1 - X0) * (Y1 - Y0) / (cv.width * cv.height);
+    if (frac < 0.92) { out = document.createElement('canvas'); out.width = Math.round(X1 - X0); out.height = Math.round(Y1 - Y0); out.getContext('2d').drawImage(cv, X0, Y0, out.width, out.height, 0, 0, out.width, out.height); }
+  }
+  const ratio = out.width / out.height, cardShape = ratio > 1.4 && ratio < 2.1;
+  const card = cardShape && (/card/i.test(f.name) || (/pdf/.test(f.type) ? frac < 0.6 : true));
+  const blob = await new Promise(r => out.toBlob(r, 'image/jpeg', 0.86));
+  return { blob, ratio, card };
 }
 let thumbBusy = false;
 async function fillThumbs() {
-  if (thumbBusy) return; thumbBusy = true;
-  try { for (const el of [...document.querySelectorAll('[data-thumb]')]) { const f = S.files.find(x => x.id === el.dataset.thumb); if (!f || /^image\//.test(f.type) || f.thumb || f.thumbFailed || !el.querySelector('.mph')) continue;
-      try { f.thumb = await pdfThumb(f.blob); await DB.put('files', f); const img = document.createElement('img'); img.src = thumbSrc(f); img.alt = ''; el.querySelector('.mph')?.replaceWith(img); } catch { f.thumbFailed = true; } } }
+  if (thumbBusy) return; thumbBusy = true; let changed = false;
+  try { for (const el of [...document.querySelectorAll('[data-thumb]')]) { const f = S.files.find(x => x.id === el.dataset.thumb); if (!f || f.thumbV === 2 || f.thumbFailed) continue;
+      try { const t = await makeThumb(f); Object.assign(f, { thumb: t.blob, ratio: t.ratio, card: t.card, thumbV: 2 }); await DB.put('files', f); thumbUrls.delete(f.id); changed = true; } catch { f.thumbFailed = true; } } }
   finally { thumbBusy = false; }
+  if (changed && S.open) renderDrawer();
 }
 let dossCtl = null;
 async function runDossiers(manual, onlyId) {
@@ -584,8 +605,10 @@ async function storeFile(file, companyId, name, extra = {}) {
   await put('files', f); return f;
 }
 let viewUrl = null;
-function viewFile(id) {
+function viewFile(id, full) {
   const f = S.files.find(x => x.id === id); if (!f) return;
+  if (f.card && f.thumb && !full) { if (viewUrl) URL.revokeObjectURL(viewUrl); viewUrl = URL.createObjectURL(f.thumb); const v = $('#viewer'); v.hidden = false;
+    v.innerHTML = `<header><b>${esc(matBase(f.name))} · business card</b><span class="sacts" style="margin:0"><button class="btn ghost sm" data-act="fullscan" data-id="${esc(f.id)}">Show the full scan</button><button class="btn ghost sm" data-act="share" data-id="${esc(f.id)}">Share / Save</button><button class="btn sm" data-act="closeview">Close</button></span></header><div class="body cardview"><img src="${viewUrl}" alt="Business card"></div>`; return; }
   if (viewUrl) URL.revokeObjectURL(viewUrl); viewUrl = URL.createObjectURL(f.blob);
   const v = $('#viewer'); v.hidden = false;
   const isImg = /^image\//.test(f.type), isPdf = f.type === 'application/pdf';
@@ -972,7 +995,7 @@ $('#export').addEventListener('click', async () => {
   const st = $('#bstatus'); st.textContent = 'Building backup…';
   try {
     const enc = new TextEncoder(), entries = [];
-    const meta = { version: 1, exportedAt: now(), companies: S.companies, people: S.people, news: S.news, changes: S.changes, briefings: S.briefings, projects: S.projects, files: S.files.filter(f => !String(f.id).startsWith('pdf-')).map(({ blob, thumb, thumbFailed, ...f }) => ({ ...f, path: 'files/' + f.id })), settings: { ...S.settings, apiKey: '' } };
+    const meta = { version: 1, exportedAt: now(), companies: S.companies, people: S.people, news: S.news, changes: S.changes, briefings: S.briefings, projects: S.projects, files: S.files.filter(f => !String(f.id).startsWith('pdf-')).map(({ blob, thumb, thumbFailed, thumbV, ratio, card, ...f }) => ({ ...f, path: 'files/' + f.id })), settings: { ...S.settings, apiKey: '' } };
     entries.push({ name: 'bullpen.json', data: enc.encode(JSON.stringify(meta)) });
     for (const f of S.files.filter(f => !String(f.id).startsWith('pdf-'))) entries.push({ name: 'files/' + f.id, data: new Uint8Array(await f.blob.arrayBuffer()) });
     const zip = makeZip(entries), name = `bullpen-backup-${new Date().toISOString().slice(0, 10)}.zip`, file = new File([zip], name, { type: 'application/zip' });
@@ -1876,6 +1899,7 @@ document.addEventListener('click', async e => {
       if (!hasKey()) { toast('Add your Claude API key in Settings first.'); return; }
       S.handoff = pick; S.unmatched = []; $('#fmatchst').textContent = ''; location.hash = 'add'; setTimeout(() => { $('#astatus').textContent = `Reading ${pick.length} file${pick.length === 1 ? '' : 's'} from Files…`; $('#aread').click(); }, 300); return; }
     if (a === 'pz') { pdfZoomAction(id); return; }
+    if (a === 'fullscan') { viewFile(id, true); return; }
     if (a === 'fev') { S.fev = id; renderFiles(); return; }
     if (a === 'tag') { S.tag = S.tag === id ? '' : id; renderDir(); return; }
     if (a === 'close') { closeAll(); return; }
