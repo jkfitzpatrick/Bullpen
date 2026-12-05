@@ -1,5 +1,5 @@
 /* Bullpen service worker: makes the app open offline. Bump VERSION when you update the app files. */
-const VERSION = 'bullpen-v28';
+const VERSION = 'bullpen-v29';
 const SHELL = ['./', 'index.html', 'app.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png', 'pdf-lib.min.js', 'pdfjs.min.mjs', 'pdfjs.worker.min.mjs', 'limeowl-logo.jpg'];
 const CDN = /^https:\/\/(cdnjs\.cloudflare\.com|fonts\.googleapis\.com|fonts\.gstatic\.com)\//;
 

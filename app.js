@@ -618,11 +618,12 @@ document.addEventListener('change', async e => {
   const have = new Set(S.files.map(x => `${String(x.name).toLowerCase()}|${x.size || 0}`));
   for (const f of fs) {
     if (have.has(`${f.name.toLowerCase()}|${f.size}`)) { dup++; continue; }
-    const c = companyForFile(f.name); if (!c) { miss.push(f.name); continue; }
+    const c = companyForFile(f.name); if (!c) { miss.push(f); continue; }
     await storeFile(f, c.id, undefined, { event: (c.events || [])[0] || '' }); have.add(`${f.name.toLowerCase()}|${f.size}`); ok++;
   }
   S.files = await DB.all('files'); e.target.value = '';
-  $('#fmatchst').innerHTML = `<b>${ok} attached to their companies.</b>${dup ? ` ${dup} already in the Bullpen, skipped.` : ''}${miss.length ? ` ${miss.length} didn’t match any company and weren’t added:<br><span class="hint">${miss.map(esc).join(' · ')}</span><br><span class="hint">To add one of those, open its company and use “Attach”, or rename the file to the company’s name and add it again.</span>` : ''}`;
+  $('#fmatchst').innerHTML = `<b>${ok} attached to their companies.</b>${dup ? ` ${dup} already in the Bullpen, skipped.` : ''}${miss.length ? `<div class="panel" style="margin-top:10px"><b>${miss.length} from companies not in the Bullpen yet</b><div class="hint">Claude can read these and add the companies (about 3–15¢ each). Untick anything that isn’t a brochure or card.</div>${miss.map((f, i) => `<label class="l" style="display:flex;gap:8px;align-items:center;margin:6px 0"><input type="checkbox" data-newf="${i}" checked> ${esc(f.name)}</label>`).join('')}<div class="sacts"><button class="btn lime sm" data-act="fnew">Read these and add the companies</button></div></div>` : ''}`;
+  S.unmatched = miss;
   renderFiles();
 });
 $('#ftype').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { S.ftype = b.dataset.t; renderFiles(); } });
@@ -697,7 +698,7 @@ function allEvents() { return [...new Set([...S.files.map(f => f.event), ...S.co
 function fillEvList() { const d = $('#evlist'); if (d) d.innerHTML = allEvents().map(e => `<option value="${esc(e)}">`).join(''); }
 $('#afiles').addEventListener('change', e => { $('#afilelist').textContent = [...e.target.files].map(f => f.name).join(', '); });
 $('#aread').addEventListener('click', async () => {
-  const st = $('#astatus'), files = [...$('#afiles').files], pasted = $('#atext').value.trim(), event = $('#aevent').value.trim(), note = $('#anote').value.trim();
+  const st = $('#astatus'), files = S.handoff?.length ? S.handoff : [...$('#afiles').files]; S.handoff = null; const _u = 0, pasted = $('#atext').value.trim(), event = $('#aevent').value.trim(), note = $('#anote').value.trim();
   if (!files.length && !pasted) { st.textContent = 'Choose a PDF or photo, or paste some text first.'; return; }
   const btn = $('#aread'); btn.disabled = true;
   try {
@@ -1822,6 +1823,9 @@ document.addEventListener('click', async e => {
       const ids = S.fshown || []; for (const fid of ids) { const f = S.files.find(x => x.id === fid); if (!f) continue; const up = { ...f }; if (ev) up.event = ev; if (tg.length) up.tags = [...new Set([...(f.tags || []), ...tg])]; await put('files', up);
         const c = byId(f.companyId); if (c && (ev && !(c.events || []).includes(ev) || tg.some(x => !(c.tags || []).includes(x)))) await put('companies', { ...byId(f.companyId), events: ev ? [...new Set([...(c.events || []), ev])] : (c.events || []), tags: [...new Set([...(c.tags || []), ...tg])].slice(0, 25) }); }
       $('#fbulkbox').hidden = true; toast(`Tagged ${ids.length} file${ids.length === 1 ? '' : 's'}`); renderFiles(); return; }
+    if (a === 'fnew') { const pick = [...document.querySelectorAll('[data-newf]')].filter(x => x.checked).map(x => S.unmatched[+x.dataset.newf]).filter(Boolean); if (!pick.length) { toast('Tick at least one file.'); return; }
+      if (!hasKey()) { toast('Add your Claude API key in Settings first.'); return; }
+      S.handoff = pick; S.unmatched = []; $('#fmatchst').textContent = ''; location.hash = 'add'; setTimeout(() => { $('#astatus').textContent = `Reading ${pick.length} file${pick.length === 1 ? '' : 's'} from Files…`; $('#aread').click(); }, 300); return; }
     if (a === 'fev') { S.fev = id; renderFiles(); return; }
     if (a === 'tag') { S.tag = S.tag === id ? '' : id; renderDir(); return; }
     if (a === 'close') { closeAll(); return; }
