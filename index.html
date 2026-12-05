@@ -28,10 +28,19 @@ a{color:var(--deep)}
 button,input,textarea,select{font:inherit;color:inherit}
 .wrap{max-width:1240px;margin:0 auto;padding:0 max(4vw,16px)}
 .mast{border-bottom:3px double var(--ink);padding-top:10px;position:sticky;top:0;background:var(--bg);z-index:10}
-.mtop{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:13px;color:var(--mute)}
+.masttog{position:absolute;right:max(4vw,16px);top:2px;z-index:2;font:600 12px/1 Inter,system-ui,sans-serif;padding:7px 10px;border-radius:999px;border:1px solid var(--rule);background:var(--card);color:var(--ink);cursor:pointer}
+.minibrand{display:none;flex:none;font-family:Newsreader,Georgia,serif;font-weight:800;font-size:18px;white-space:nowrap;align-self:center;padding:0 10px 0 2px}
+.mast.mini{padding-top:2px}
+.mast.mini .mtop,.mast.mini .title,.mast.mini .topask{display:none!important}
+.mast.mini .minibrand{display:inline-block}
+.mast.mini .nav{padding-right:110px}
+.mast.mini .nav>:first-child{margin-left:0}
+.nav>:first-child{margin-left:auto}.nav>:last-child{margin-right:auto}
+.mast.mini .masttog{top:50%;transform:translateY(-50%)}
+.mtop{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;padding-right:110px;font-size:13px;color:var(--mute)}
 .title{display:flex;align-items:center;justify-content:center;gap:12px;font-size:clamp(34px,6vw,64px);font-weight:800;letter-spacing:-.02em;padding:6px 0 2px}
 .title img{flex:0 0 auto;display:block;width:clamp(64px,9vw,104px);height:auto;aspect-ratio:600/556;min-height:0;max-height:none;object-fit:contain;align-self:center;border-radius:12px}
-.nav{display:flex;gap:4px;justify-content:center;border-top:1px solid var(--rule);padding:6px 0;overflow-x:auto;scrollbar-width:none}
+.nav{display:flex;gap:4px;border-top:1px solid var(--rule);padding:6px 0;overflow-x:auto;scrollbar-width:none}
 .nav a{flex:none;text-decoration:none;color:var(--ink);padding:9px 13px;border-radius:999px;font-weight:600;font-size:15px;min-height:44px;display:flex;align-items:center;gap:6px}
 .nav a.on{background:var(--ink);color:var(--bg)}
 .nav b{background:var(--lime);color:var(--limeink);font-size:12px;border-radius:999px;padding:1px 7px}
@@ -196,11 +205,13 @@ tr.click{cursor:pointer}
 </style>
 </head>
 <body>
-<header class="mast">
-  <div class="wrap">
+<header class="mast" id="mast">
+  <div class="wrap" style="position:relative">
+    <button class="masttog" id="masttog" type="button" aria-label="Minimize the banner" title="Minimize the banner">▴ Minimize</button>
     <div class="mtop"><span id="today"></span><span id="dstatus" class="spend"></span><span id="lastrun">Brief not run yet</span></div>
     <h1 class="title"><img src="limeowl-logo.jpg" width="600" height="556" alt="LimeOwl Training Technologies">BullPen Daily</h1>
     <nav class="nav" aria-label="Sections">
+      <span class="minibrand">BullPen Daily</span>
       <a href="#brief" data-v="brief">Morning brief <b id="nmust"></b></a>
       <a href="#osha" data-v="osha">OSHA fines</a>
       <a href="#directory" data-v="directory">Directory</a>

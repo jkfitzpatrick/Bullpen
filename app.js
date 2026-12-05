@@ -8,7 +8,7 @@ const safeUrl = u => { u = String(u || '').trim(); if (u && !/^[a-z]+:/i.test(u)
 const link = (u, t) => { const s = safeUrl(u); return s ? `<a href="${esc(s)}" target="_blank" rel="noopener">${esc(t || s.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, ''))}</a>` : esc(t || u || ''); };
 const now = () => new Date().toISOString();
 const uid = s => (String(s || 'x').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'x') + '-' + Math.random().toString(36).slice(2, 7);
-const APP_VERSION = '47 (Dec 5, 2026)';
+const APP_VERSION = '48 (Dec 5, 2026)';
 const norm = s => String(s || '').toLowerCase().replace(/[,.]|\b(inc|llc|ltd|corp|corporation|co|company|technologies|technology)\b/g, '').replace(/\s+/g, ' ').trim();
 const fmt = d => { if (/^\d{4}-\d\d$/.test(String(d))) return new Date(d + '-15T12:00:00').toLocaleDateString(undefined, { month: 'short', year: 'numeric' }); const t = /^\d{4}-\d\d-\d\d$/.test(String(d)) ? new Date(d + 'T12:00:00') : new Date(d); return isNaN(t) ? '' : t.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }); };
 const days = d => (Date.now() - new Date(d).getTime()) / 864e5;
@@ -831,6 +831,10 @@ Only include cases you found in a source with the dollar amount stated; never es
   finally { btn.disabled = false; btn.textContent = 'Refresh'; }
 }
 $('#oshabtn').addEventListener('click', e => refreshOsha(e.currentTarget));
+// Minimize / expand the top banner (remembered on this device)
+function setMini(on) { $('#mast').classList.toggle('mini', on); const t = $('#masttog'); t.textContent = on ? '▾ Expand' : '▴ Minimize'; t.setAttribute('aria-label', on ? 'Expand the banner' : 'Minimize the banner'); t.title = t.getAttribute('aria-label'); try { localStorage.setItem('bpMini', on ? '1' : ''); } catch {} }
+$('#masttog').addEventListener('click', () => setMini(!$('#mast').classList.contains('mini')));
+try { if (localStorage.getItem('bpMini')) setMini(true); } catch {}
 $('#oshasort').addEventListener('click', e => { const b = e.target.closest('[data-osort]'); if (!b) return; S.oshaSort = b.dataset.osort; renderOsha(); });
 async function pdfText(file) {
   await ensurePdfjs();
