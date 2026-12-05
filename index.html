@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#9bd33c">
+<script>try{var t=localStorage.getItem("bp-theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}</script>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Bullpen">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" href="icon-192.png">
+<title>The Bullpen</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,500;6..72,700;6..72,800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#fff;--paper:#f6f8f2;--ink:#10170d;--mute:#5a6655;--rule:#d8ded1;--lime:#9bd33c;--limeink:#0f1a05;--deep:#3f6c0c;--card:#fff;--warn:#b3261e;--gold:#a86b00}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0e120c;--paper:#161c13;--ink:#e9f0e3;--mute:#a3b09b;--rule:#2c3627;--lime:#8cc63f;--deep:#b6e36b;--card:#141a11;--warn:#ff8a80;--gold:#f2c14e}}
+:root[data-theme=dark]{--bg:#0e120c;--paper:#161c13;--ink:#e9f0e3;--mute:#a3b09b;--rule:#2c3627;--lime:#8cc63f;--deep:#b6e36b;--card:#141a11;--warn:#ff8a80;--gold:#f2c14e}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+h1,h2,h3,h4{font-family:Newsreader,Georgia,serif;line-height:1.1;text-wrap:balance;margin:0}
+a{color:var(--deep)}
+button,input,textarea,select{font:inherit;color:inherit}
+.wrap{max-width:1240px;margin:0 auto;padding:0 max(4vw,16px)}
+.mast{border-bottom:3px double var(--ink);padding-top:10px;position:sticky;top:0;background:var(--bg);z-index:10}
+.mtop{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:13px;color:var(--mute)}
+.title{display:flex;align-items:center;justify-content:center;gap:12px;font-size:clamp(34px,6vw,64px);font-weight:800;letter-spacing:-.02em;padding:6px 0 2px}
+.title img{width:clamp(34px,5vw,54px);height:auto;border-radius:12px}
+.nav{display:flex;gap:4px;justify-content:center;border-top:1px solid var(--rule);padding:6px 0;overflow-x:auto;scrollbar-width:none}
+.nav a{flex:none;text-decoration:none;color:var(--ink);padding:9px 13px;border-radius:999px;font-weight:600;font-size:15px;min-height:44px;display:flex;align-items:center;gap:6px}
+.nav a.on{background:var(--ink);color:var(--bg)}
+.nav b{background:var(--lime);color:var(--limeink);font-size:12px;border-radius:999px;padding:1px 7px}
+.nav b:empty{display:none}
+.sec{padding:24px 0 80px}
+.btn{min-height:44px;padding:10px 18px;border-radius:10px;border:1px solid var(--ink);background:var(--ink);color:var(--bg);font-weight:600;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;text-decoration:none}
+.btn.ghost{background:transparent;color:var(--ink);border-color:var(--rule)}
+.btn.sm{min-height:36px;padding:6px 12px;font-size:14px}
+.btn.lime{background:var(--lime);color:var(--limeink);border-color:var(--lime)}
+.btn.warn{background:var(--warn);border-color:var(--warn);color:#fff}
+.btn:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:3px solid var(--deep);outline-offset:2px}
+.hint{font-size:14px;color:var(--mute)}
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-bottom:16px}
+.sacts{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px}
+.seg{display:flex;gap:4px;flex-wrap:wrap}
+.seg button{min-height:40px;padding:6px 14px;border-radius:999px;border:1px solid var(--rule);background:transparent;cursor:pointer;font-weight:600;font-size:14px}
+.seg button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+/* brief */
+.runband{background:var(--lime);color:var(--limeink);border-radius:18px;padding:20px 22px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:16px;align-items:center;margin-bottom:22px}
+.runband h2{font-size:clamp(26px,3.4vw,38px)}
+.runband .hint{color:var(--limeink);opacity:.85}
+.prog{height:8px;background:rgba(0,0,0,.15);border-radius:99px;overflow:hidden;margin-top:10px}
+.prog i{display:block;height:100%;background:var(--limeink);width:0;transition:width .3s}
+.changes-note{display:flex;justify-content:space-between;gap:10px;align-items:center;border:1px solid var(--gold);border-radius:12px;padding:12px 16px;margin-bottom:18px}
+.h-sec{font-size:24px;border-top:3px double var(--ink);padding-top:10px;margin:26px 0 6px;display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+.h-sec span{font-family:Inter,sans-serif;font-size:13px;color:var(--mute);font-weight:500}
+.must{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0}
+.story{padding:18px;border-bottom:1px solid var(--rule)}
+.must .story:nth-child(odd){border-right:1px solid var(--rule)}
+.must .story:first-child{grid-column:1/-1;border-right:0}
+.must .story:first-child h3{font-size:clamp(28px,3.8vw,42px)}
+.kick{font-size:12px;font-weight:700;color:var(--deep);margin-bottom:6px;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.pri{background:var(--ink);color:var(--bg);border-radius:4px;padding:1px 6px;font-size:11px}
+.due{background:var(--gold);color:#fff;border-radius:4px;padding:1px 6px;font-size:11px}
+.story h3{font-size:23px}
+.story p{margin:8px 0;font-size:15px}
+.why{font-size:15px;background:var(--paper);border-radius:10px;padding:10px 12px;margin:8px 0}
+.byline{font-size:13px;color:var(--mute)}
+.read{opacity:.55}
+.lines{list-style:none;margin:0;padding:0}
+.lines li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;padding:12px 0;border-bottom:1px solid var(--rule);align-items:start}
+.lines summary{cursor:pointer;list-style:none}
+.lines summary::-webkit-details-marker{display:none}
+.empty{border:2px dashed var(--rule);border-radius:16px;padding:30px;text-align:center;color:var(--mute)}
+.empty h3{color:var(--ink);font-size:26px;margin-bottom:8px}
+/* forms */
+input.f,textarea.f,select.f{width:100%;min-height:44px;border:1px solid var(--rule);border-radius:10px;padding:10px 12px;background:var(--card);font-size:16px}
+textarea.f{min-height:90px;resize:vertical}
+label.l{display:block;font-size:13px;font-weight:600;color:var(--mute);margin:12px 0 4px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{border:1px solid var(--rule);border-radius:999px;padding:4px 11px;font-size:13px;background:var(--paper);cursor:pointer;min-height:32px}
+.chip.on{background:var(--lime);color:var(--limeink);border-color:var(--lime)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px;margin-top:16px}
+.ccard.sel{border-color:var(--lime);box-shadow:inset 0 0 0 2px var(--lime)}
+.selbar{position:sticky;bottom:14px;z-index:5;display:flex;gap:10px;align-items:center;margin-top:16px;padding:12px 16px;border-radius:14px;background:var(--card);border:1px solid var(--rule);box-shadow:0 6px 24px rgba(0,0,0,.18)}
+.bkpanel{margin:14px 0}
+.bkres{display:flex;flex-direction:column;gap:6px;margin-top:6px}
+.bkhit{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;padding:12px 14px;min-height:48px;border:1px solid var(--rule);border-radius:10px;background:var(--card);color:var(--ink);cursor:pointer;font:inherit}
+.bksel{display:flex;flex-direction:column;gap:6px;margin-top:12px}
+.bkrow{display:flex;gap:8px;align-items:center;padding:8px 10px;border:1px solid var(--rule);border-radius:10px}
+.bkn{width:24px;height:24px;border-radius:12px;background:var(--lime);color:var(--limeink);display:grid;place-items:center;font-size:12px;font-weight:700}
+.ccard{text-align:left;border:1px solid var(--rule);border-radius:14px;padding:16px;background:var(--card);cursor:pointer;display:flex;flex-direction:column;gap:6px}
+.ccard h3{font-size:22px}
+.tier{font-size:11px;font-weight:700;border-radius:4px;padding:1px 6px;align-self:flex-start}
+.tier.key{background:var(--lime);color:var(--limeink)}.tier.active{background:var(--paper);border:1px solid var(--rule)}.tier.watching{color:var(--mute);border:1px dashed var(--rule)}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-size:13px;color:var(--mute)}
+tr.click{cursor:pointer}
+.panel{border:1px solid var(--rule);border-radius:16px;padding:20px;background:var(--card)}
+.panel h3{font-size:24px;margin-bottom:6px}
+.cols2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:22px}
+.drop{border:2px dashed var(--deep);border-radius:14px;padding:22px;text-align:center;background:var(--paper);margin:10px 0;cursor:pointer;display:block;font-weight:600}
+.drop input{display:block;margin:10px auto 0;max-width:100%;font-weight:400}
+.draft{border:1px solid var(--rule);border-left:6px solid var(--lime);border-radius:12px;padding:16px;margin-top:14px}
+.draft .g{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 12px}
+.prow{display:grid;grid-template-columns:repeat(4,minmax(0,1fr)) auto;gap:6px;margin-top:6px}
+.merge{font-size:13px;background:var(--lime);color:var(--limeink);border-radius:6px;padding:2px 8px;display:inline-block;margin-bottom:6px}
+.topask{display:flex;gap:8px;padding:8px 0 10px}
+.topask input{flex:1}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.memo{margin-top:12px;font-size:13px;font-weight:600;color:var(--deep);border-top:1px solid var(--rule);padding-top:8px;white-space:normal}
+.glance{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:0;background:var(--card);border:1px solid var(--rule);border-radius:12px;overflow:hidden;margin:12px 0}
+.glance div{box-shadow:0 0 0 .5px var(--rule);padding:10px 12px;display:flex;flex-direction:column;gap:2px}
+.glance span{font-size:12px;color:var(--mute)}.glance b{font-size:14px;font-weight:600}
+.dossier h5{font-family:Inter,sans-serif;font-size:13px;text-transform:none;color:var(--mute);margin:16px 0 4px}
+.dossier ul,.dossier ol{margin:0;padding-left:20px}.dossier li{margin:3px 0}
+.tl{list-style:none;padding-left:0!important;border-left:2px solid var(--lime);margin-left:6px!important}.tl li{padding-left:12px}
+.tier.agency{background:var(--ink);color:var(--bg)}
+.dhead{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin:6px 0 12px}
+.mono{display:inline-flex;align-items:center;justify-content:center;border-radius:14px;color:#fff;font-family:Inter,sans-serif;font-weight:700;flex:none}
+.logoimg{background:#fff;border-radius:10px;padding:6px;border:1px solid var(--rule);object-fit:contain}
+.gallery{display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:6px;margin:6px 0 10px}
+.gallery figure{margin:0;flex:0 0 220px;scroll-snap-align:start}
+.gallery img{width:220px;height:150px;object-fit:cover;border-radius:10px;background:var(--paper);cursor:pointer;display:block}
+.gallery figcaption{font-size:12px;color:var(--mute);margin-top:4px}
+.offers{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px}
+.offers div{display:flex;gap:10px;align-items:center;background:var(--paper);border-radius:10px;padding:10px 12px;font-size:14px}
+.offers svg{color:var(--deep);flex:none}
+.tl2{list-style:none;padding:0!important;margin:0;position:relative}
+.tl2::before{content:"";position:absolute;left:44px;top:6px;bottom:6px;width:2px;background:var(--lime)}
+.tl2 li{display:grid;grid-template-columns:40px 18px minmax(0,1fr);align-items:start;margin:6px 0}
+.tl2 li b{font-size:13px;text-align:right}
+.tl2 li::after{content:"";grid-column:2;grid-row:1;justify-self:center;margin-top:5px;width:10px;height:10px;border-radius:50%;background:var(--card);border:2px solid var(--deep)}
+.tl2 li span{grid-column:3;grid-row:1;font-size:14px}
+.kchart div{display:grid;grid-template-columns:44px minmax(0,1fr) 28px;gap:8px;align-items:center;margin:4px 0;font-size:13px}
+.kchart i{display:block;height:12px;border-radius:6px;background:var(--lime)}
+.leaders{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
+.leaders>div{display:flex;gap:10px;align-items:flex-start}
+.filecards{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px;margin-top:12px;white-space:normal}
+.filecard{display:flex;gap:10px;align-items:center;text-align:left;border:1px solid var(--rule);border-radius:12px;padding:10px 12px;background:var(--card);cursor:pointer;min-height:56px}
+.ftype{flex:none;width:42px;height:42px;border-radius:8px;background:var(--lime);color:var(--limeink);font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center}
+.fgroup{margin-bottom:22px}
+.fgroup h3{font-size:22px;margin-bottom:8px;display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+.change{border:1px solid var(--rule);border-radius:12px;padding:14px 16px;margin-bottom:10px}
+/* chat */
+.chat{max-width:860px;display:grid;gap:12px}
+.log{display:flex;flex-direction:column;gap:12px}
+.msg{padding:14px 16px;border-radius:14px;white-space:pre-wrap;max-width:92%}
+.msg.u{align-self:flex-end;background:var(--ink);color:var(--bg)}
+.msg.a{align-self:flex-start;background:var(--paper);border:1px solid var(--rule)}
+.msg .chips{margin-top:10px}
+.composer{display:flex;gap:8px;position:sticky;bottom:env(safe-area-inset-bottom);background:var(--bg);padding:10px 0}
+.composer textarea{flex:1;min-height:56px}
+/* sheets */
+#scrim{position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:20}
+.sheet{position:fixed;top:0;right:0;bottom:0;width:min(680px,100%);background:var(--bg);z-index:21;overflow-y:auto;-webkit-overflow-scrolling:touch;box-shadow:-10px 0 40px rgba(0,0,0,.25);padding:calc(env(safe-area-inset-top) + 12px) clamp(16px,3vw,32px) 80px}
+.sheet h2{font-size:clamp(30px,4vw,42px)}
+.sheet h4{font-size:21px;margin:26px 0 8px;border-top:1px solid var(--ink);padding-top:10px}
+.shead{display:flex;justify-content:space-between;gap:8px;align-items:center;margin-bottom:12px;position:sticky;top:calc(-12px - env(safe-area-inset-top));background:var(--bg);padding:8px 0;z-index:2}
+.kv{display:grid;grid-template-columns:7em minmax(0,1fr);gap:4px 12px;font-size:15px;margin-top:10px}
+.kv dt{color:var(--mute)}.kv dd{margin:0;overflow-wrap:anywhere}
+.item{padding:10px 0;border-bottom:1px solid var(--rule)}
+.person{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--rule);cursor:pointer}
+.viewer{position:fixed;inset:0;z-index:30;background:var(--bg);display:flex;flex-direction:column;padding-top:env(safe-area-inset-top)}
+.viewer header{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 16px;border-bottom:1px solid var(--rule)}
+.viewer .body{flex:1;overflow:auto;-webkit-overflow-scrolling:touch;display:flex;justify-content:center;align-items:flex-start}
+.viewer iframe{width:100%;height:100%;border:0}
+.viewer img{max-width:100%;height:auto}
+#toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:12px 18px;border-radius:12px;z-index:40;font-size:15px;max-width:90vw}
+.unread-dot::before{content:"";display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--lime);margin-right:7px;vertical-align:middle;box-shadow:0 0 0 2px var(--bg),0 0 0 3px var(--deep)}
+.spend{font-variant-numeric:tabular-nums}
+@media (prefers-reduced-motion:no-preference){.sheet{animation:in .22s ease-out}@keyframes in{from{transform:translateX(30px);opacity:.4}}}
+@media(max-width:760px){.must{grid-template-columns:minmax(0,1fr)}.must .story{border-right:0!important;padding:16px 0}.cols2,.runband{grid-template-columns:minmax(0,1fr)}.draft .g{grid-template-columns:minmax(0,1fr)}.prow{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.nav{justify-content:flex-start}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;color:var(--mute)}.stack td:empty{display:none}}
+</style>
+</head>
+<body>
+<header class="mast">
+  <div class="wrap">
+    <div class="mtop"><span id="today"></span><span id="dstatus" class="spend"></span><span id="lastrun">Brief not run yet</span></div>
+    <h1 class="title"><img src="icon-192.png" alt="">The Bullpen</h1>
+    <nav class="nav" aria-label="Sections">
+      <a href="#brief" data-v="brief">Morning brief <b id="nmust"></b></a>
+      <a href="#directory" data-v="directory">Directory</a>
+      <a href="#people" data-v="people">Leadership</a>
+      <a href="#match" data-v="match">Ask</a>
+      <a href="#briefs" data-v="briefs">Client briefs</a>
+      <a href="#projects" data-v="projects">Projects</a>
+      <a href="#files" data-v="files">Files</a>
+      <a href="#add" data-v="add">Add &amp; scan</a>
+      <a href="#changes" data-v="changes">Review changes <b id="nchg"></b></a>
+      <a href="#settings" data-v="settings">Settings</a>
+    </nav>
+    <form class="topask" id="topask" role="search"><label for="topq" class="sr">Ask the Bullpen</label><input class="f" id="topq" placeholder="Ask the Bullpen: “What’s new with Specular Theory? Show me their brochures and any contracts in the last 6 months”" autocomplete="off"><button class="btn lime" type="submit">Ask</button></form>
+  </div>
+</header>
+
+<main class="wrap">
+  <!-- BRIEF -->
+  <section class="sec" id="v-brief">
+    <div class="runband">
+      <div><h2 id="briefTitle">Your morning brief</h2><div class="hint" id="runinfo">Searches news, government sources and public LinkedIn for everything in your Bullpen.</div>
+        <div class="prog" id="prog" hidden><i id="progbar"></i></div><div class="hint" id="progtext"></div></div>
+      <div class="sacts" style="margin:0"><button class="btn" id="runbtn">Run my brief</button><button class="btn ghost" id="stopbtn" hidden>Stop</button></div>
+    </div>
+    <div id="chgnote"></div>
+    <div class="bar"><div class="seg" id="bfilter"><button data-f="brief" class="on">Today’s brief</button><button data-f="all">All stories</button><button data-f="starred">Starred</button></div>
+      <input class="f" id="sq" type="search" placeholder="Search stories" style="max-width:280px" hidden></div>
+    <div id="briefbody"></div>
+  </section>
+
+  <!-- DIRECTORY -->
+  <section class="sec" id="v-directory" hidden>
+    <div class="bar"><h2 style="font-size:36px">Directory</h2><div class="sacts" style="margin:0"><span class="hint" id="dcount"></span><button class="btn ghost sm" id="selbtn" data-act="selmode">Select</button><button class="btn ghost sm" data-act="bkopen">Email a booklet</button><button class="btn ghost sm" id="dossbtn">Build dossiers</button></div></div>
+    <div class="panel bkpanel" id="bkpanel" hidden></div>
+    <input class="f" id="dq" type="search" placeholder="Search companies, agencies, capabilities, technologies, people, events…">
+    <div class="seg" id="dkind" style="margin-top:12px"><button data-k="" class="on">Everyone</button><button data-k="company">Companies</button><button data-k="agency">Agencies</button></div>
+    <div class="chips" id="dtags" style="margin-top:10px"></div>
+    <div class="grid" id="dgrid"></div>
+    <div class="selbar" id="selbar" hidden></div>
+  </section>
+
+  <!-- PEOPLE -->
+  <section class="sec" id="v-people" hidden>
+    <div class="bar"><h2 style="font-size:36px">Leadership &amp; contacts</h2><span class="hint" id="pcount"></span></div>
+    <input class="f" id="pq" type="search" placeholder="Search people, titles, companies…">
+    <div style="margin-top:14px"><table class="stack"><thead><tr><th>Name</th><th>Title</th><th>Company</th><th>Contact</th></tr></thead><tbody id="ptable"></tbody></table></div>
+  </section>
+
+  <!-- MATCH -->
+  <section class="sec" id="v-match" hidden>
+    <div class="chat">
+      <div><h2 style="font-size:36px">Ask the Bullpen</h2><p class="hint" id="matchhint">Ask what’s new with a company, pull up its brochures and PDFs, check contracts, or describe a customer’s need to get the partners who fit. You can also say “add a note to Acme: met Sam at I/ITSEC, wants a pilot.”</p></div>
+      <div class="log" id="log"></div>
+      <form class="composer" id="chatform"><textarea class="f" id="chatin" placeholder="Ask about a company, its files, contracts, or a customer’s need…"></textarea><button class="btn" type="submit" id="chatbtn">Send</button></form>
+      <div class="sacts"><button class="btn ghost sm" type="button" id="chatstop" hidden>Stop</button><button class="btn ghost sm" type="button" id="chatclear">New conversation</button></div>
+    </div>
+  </section>
+
+  <!-- PROJECTS -->
+  <section class="sec" id="v-projects" hidden>
+    <div class="bar"><h2 style="font-size:36px">Projects &amp; lessons learned</h2><div class="sacts" style="margin:0"><span class="hint" id="projcount"></span><button class="btn lime" id="projnew">New project</button></div></div>
+    <p class="hint">Your company memory. Record past projects and what you learned. Lessons tied to a vendor show on its profile, and every client brief checks them for gotchas to warn about.</p>
+    <input class="f" id="projq" type="search" placeholder="Search projects and lessons">
+    <div id="peditor" hidden></div>
+    <div class="grid" id="plist"></div>
+  </section>
+
+  <!-- CLIENT BRIEFS -->
+  <section class="sec" id="v-briefs" hidden>
+    <div class="bar"><h2 style="font-size:36px">Client briefs</h2><label class="btn ghost sm">Read a returned brief<input type="file" id="bimport" accept="application/pdf" hidden></label></div>
+    <div class="panel">
+      <h3>New preliminary partner brief</h3>
+      <p class="hint">Describe the client’s need. The Bullpen researches the requirement and the market, picks candidates from your Bullpen (and finds strong ones you don’t have yet), and drafts a brief for you to check. No pricing. The client ticks their preferences in the PDF and sends it back with one button.</p>
+      <div class="cols2"><div><label class="l" for="bgclient">Client</label><input class="f" id="bgclient" placeholder="e.g. Ridgeway Aviation Academy"></div>
+      <div><label class="l" for="bgmax">Up to how many candidates</label><select class="f" id="bgmax"><option>4</option><option selected>6</option><option>8</option><option>10</option></select></div></div>
+      <div class="cols2"><div><label class="l" for="bgmeet">Meeting date</label><input class="f" id="bgmeet" type="date"></div>
+      <div><label class="l" style="margin-top:34px"><input type="checkbox" id="bgconsent"> Client consented to this meeting being recorded</label></div></div>
+      <label class="l" for="bgreq">What does the client need? (optional if you add a document)</label>
+      <textarea class="f" id="bgreq" placeholder="My customer needs a flight simulator. Include PC manufacturers and companies that make simulated flight controls."></textarea>
+      <label class="drop" style="padding:14px">Add a requirements document or meeting notes (optional): PDF, Word, text, transcript or a photo<input type="file" id="bgfiles" multiple accept=".pdf,.docx,.doc,.txt,.md,.markdown,.vtt,.srt,.csv,.rtf,application/pdf,text/*,image/*"></label>
+      <div class="hint" id="bgfilelist"></div>
+      <label class="l" for="bgsteps">Your next steps (optional: shown to the client exactly as you write it; leave blank to leave it out)</label>
+      <textarea class="f" id="bgsteps" style="min-height:60px" placeholder="e.g. Once you reply, I’ll set up calls with your preferred vendors and request quotes."></textarea>
+      <label class="l"><input type="checkbox" id="bgout" checked> Also find strong companies that aren’t in my Bullpen yet</label>
+      <div class="sacts"><button class="btn lime" id="bgo">Research &amp; draft the brief</button><button class="btn ghost" id="bgstop" hidden>Stop</button></div>
+      <p class="hint" id="bgstatus"></p>
+    </div>
+    <div id="beditor" hidden></div>
+    <h3 class="h-sec">Your briefs</h3>
+    <div class="grid" id="blist"></div>
+  </section>
+
+  <!-- FILES -->
+  <section class="sec" id="v-files" hidden>
+    <div class="bar"><h2 style="font-size:36px">Files</h2><span class="hint" id="fcount"></span></div>
+    <input class="f" id="fq" type="search" placeholder="Search by company or file name, event, or what they advertised">
+    <div class="chips" id="fevents" style="margin-top:10px"></div>
+    <div class="sacts" style="margin-top:8px"><button class="btn ghost sm" id="fbulkbtn" data-act="fbulk">Tag the <span id="fbulkn">0</span> files shown</button></div>
+    <div class="panel" id="fbulkbox" hidden style="margin-top:8px"><div class="hint">Search or filter first, then set an event and/or tags for every file in the list. Tags are added; the event replaces any earlier one.</div>
+      <div class="cols2"><div><label class="l">Event</label><input class="f" id="fbev" list="evlist" placeholder="e.g. I/ITSEC 2026"></div><div><label class="l">Tags</label><input class="f" id="fbtags" placeholder="e.g. aviation, follow up"></div></div>
+      <div class="sacts"><button class="btn lime sm" data-act="fbulkgo">Apply</button></div></div>
+    <div class="seg" id="ftype" style="margin-top:12px"><button data-t="" class="on">All</button><button data-t="pdf">PDFs</button><button data-t="image">Photos</button></div>
+    <div id="flist" style="margin-top:14px"></div>
+  </section>
+
+  <!-- ADD -->
+  <section class="sec" id="v-add" hidden>
+    <div class="cols2">
+      <div class="panel">
+        <h3>Scan what you collected</h3>
+        <p class="hint" id="addmode"></p>
+        <label class="l" for="aevent">Where did it come from?</label>
+        <input class="f" id="aevent" list="evlist" placeholder="e.g. I/ITSEC 2026"><datalist id="evlist"></datalist>
+        <label class="l" for="abtags">Tags for this batch (optional, comma separated)</label>
+        <input class="f" id="abtags" placeholder="e.g. aviation, vr, follow up">
+        <div class="hint">The event and these tags go on every file and company in the batch, and stay filled in until you change them. Choose all 50 brochures at once, then tap Save all.</div>
+        <label class="l" for="anote">Your notes (who you talked to, what fits which client)</label>
+        <textarea class="f" id="anote" placeholder="Booth 1240, talked to Sam. VR welding sim, good for the apprenticeship client."></textarea>
+        <label class="drop">Choose PDFs or photos<input type="file" id="afiles" multiple accept="application/pdf,image/*"></label>
+        <div class="hint" id="afilelist"></div>
+        <label class="l" for="atext">Or paste text (email signature, web page, LinkedIn post)</label>
+        <textarea class="f" id="atext"></textarea>
+        <div class="sacts"><button class="btn" id="aread">Read it</button><button class="btn ghost" id="amanual">Add manually</button></div>
+        <div class="hint" id="astatus" style="margin-top:8px"></div>
+      </div>
+      <div class="panel">
+        <h3>Drafts to review</h3>
+        <p class="hint">Fix anything, then add. A company already in the Bullpen gets merged, not duplicated, and the original files are attached to it.</p>
+        <div id="drafts"><p class="hint">Nothing waiting.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- CHANGES -->
+  <section class="sec" id="v-changes" hidden>
+    <div class="bar"><h2 style="font-size:36px">Review changes</h2><div class="sacts" style="margin:0"><button class="btn ghost sm" id="acceptall">Accept all</button><button class="btn ghost sm" id="skipall">Skip all</button></div></div>
+    <p class="hint">Updates the brief found for your records. Nothing changes until you accept it.</p>
+    <div id="chglist"></div>
+  </section>
+
+  <!-- SETTINGS -->
+  <section class="sec" id="v-settings" hidden>
+    <div class="cols2">
+      <div class="panel">
+        <h3>Claude</h3>
+        <p class="hint">Without a key the Bullpen still works: you add companies by hand and PDF text is pre-filled for you. With a key it reads brochures and cards, runs your brief and matches partners. The key is stored only on this device.</p>
+        <label class="l" for="skey">Claude API key</label>
+        <input class="f" id="skey" type="password" autocomplete="off" placeholder="sk-ant-…">
+        <label class="l" for="smodel">Model for reading and matching</label>
+        <select class="f" id="smodel"><option value="claude-sonnet-5-5">Sonnet 5.5 (recommended)</option><option value="claude-haiku-5-5">Haiku 5.5 (cheapest)</option><option value="claude-opus-5-5">Opus 5.5 (most capable)</option></select>
+        <label class="l" for="sscan">Model for the brief</label>
+        <select class="f" id="sscan"><option value="claude-sonnet-5-5">Sonnet 5.5 (recommended)</option><option value="claude-haiku-5-5">Haiku 5.5 (cheapest)</option></select>
+        <label class="l" for="sbudget">Monthly spending cap (USD)</label>
+        <input class="f" id="sbudget" type="number" min="0" step="1">
+        <p class="hint spend" id="spendline"></p>
+        <label class="l"><input type="checkbox" id="sdoss"> Build a background dossier on every new member automatically whenever the app is open and online (about $0.30–0.60 each)</label>
+        <label class="l" for="stool">Web search tool version</label>
+        <input class="f" id="stool">
+        <p class="hint">Leave as is unless Anthropic changes the tool name.</p>
+      </div>
+      <div class="panel">
+        <h3>What the brief watches</h3>
+        <p class="hint">Besides every company in your Bullpen. One topic per line.</p>
+        <label class="l" for="stech">Technologies you broker</label>
+        <textarea class="f" id="stech"></textarea>
+        <label class="l" for="sregs">Regulations</label>
+        <textarea class="f" id="sregs"></textarea>
+        <label class="l" for="sgov">Government buying</label>
+        <textarea class="f" id="sgov"></textarea>
+        <label class="l" for="scad">How often to check companies</label>
+        <select class="f" id="scad"><option value="1">Every company, every day (about $3–5 a day per 100 companies)</option><option value="3" selected>Every company, every 3 days (recommended: about $1–2 a day per 100)</option><option value="7">Every company, weekly (cheapest)</option></select>
+        <p class="hint">Every company gets the same attention. The brief checks whichever companies are due, oldest first.</p>
+        <div class="sacts"><button class="btn" id="ssave">Save settings</button></div>
+      </div>
+      <div class="panel">
+        <h3>You</h3>
+        <p class="hint">Shown on client briefs. Your email is where the client’s Return to LimeOwl button sends the reply.</p>
+        <label class="l" for="oname">Your name</label><input class="f" id="oname" autocomplete="name">
+        <label class="l" for="oemail">Your email</label><input class="f" id="oemail" type="email" autocomplete="email">
+        <label class="l" for="ophone">Your phone</label><input class="f" id="ophone" type="tel" autocomplete="tel">
+        <div class="sacts"><button class="btn" onclick="document.getElementById('ssave').click()">Save</button></div>
+      </div>
+      <div class="panel">
+        <h3>Backup</h3>
+        <p class="hint">Everything lives on this device. Export a backup to Files or iCloud Drive every week, and before updating iPadOS.</p>
+        <p class="hint" id="storage"></p>
+        <div class="sacts"><button class="btn" id="export">Export backup</button><label class="btn ghost">Import backup<input type="file" id="import" accept=".zip,.json,application/zip,application/json" hidden></label></div>
+        <p class="hint" id="bstatus"></p>
+      </div>
+      <div class="panel">
+        <h3>Appearance</h3>
+        <p class="hint">Automatic follows your iPad’s light or dark setting.</p>
+        <div class="seg" id="stheme"><button data-th="auto">Automatic</button><button data-th="light">Light</button><button data-th="dark">Dark</button></div>
+      </div>
+      <div class="panel">
+        <h3>Badge</h3>
+        <p class="hint">Show the number of unread must-reads on the app icon, and a notice when a long brief finishes in the background.</p>
+        <div class="sacts"><button class="btn ghost" id="notif">Turn on</button></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<div id="scrim" hidden></div>
+<aside class="sheet" id="drawer" hidden aria-label="Company profile"></aside>
+<aside class="sheet" id="pmodal" hidden aria-label="Person profile" style="z-index:22"></aside>
+<div class="viewer" id="viewer" hidden></div>
+<div id="toast" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>
