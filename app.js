@@ -8,7 +8,7 @@ const safeUrl = u => { u = String(u || '').trim(); if (u && !/^[a-z]+:/i.test(u)
 const link = (u, t) => { const s = safeUrl(u); return s ? `<a href="${esc(s)}" target="_blank" rel="noopener">${esc(t || s.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, ''))}</a>` : esc(t || u || ''); };
 const now = () => new Date().toISOString();
 const uid = s => (String(s || 'x').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'x') + '-' + Math.random().toString(36).slice(2, 7);
-const APP_VERSION = '41 (Dec 5, 2026)';
+const APP_VERSION = '42 (Dec 5, 2026)';
 const norm = s => String(s || '').toLowerCase().replace(/[,.]|\b(inc|llc|ltd|corp|corporation|co|company|technologies|technology)\b/g, '').replace(/\s+/g, ' ').trim();
 const fmt = d => { if (/^\d{4}-\d\d$/.test(String(d))) return new Date(d + '-15T12:00:00').toLocaleDateString(undefined, { month: 'short', year: 'numeric' }); const t = /^\d{4}-\d\d-\d\d$/.test(String(d)) ? new Date(d + 'T12:00:00') : new Date(d); return isNaN(t) ? '' : t.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }); };
 const days = d => (Date.now() - new Date(d).getTime()) / 864e5;
@@ -377,8 +377,10 @@ function glance(c, ppl, news) {
 }
 /* ---------- pictures for dossiers ---------- */
 const probe = url => new Promise(res => { const im = new Image(); const t = setTimeout(() => res(null), 9000); im.onload = () => { clearTimeout(t); res(im.naturalWidth >= 48 && im.naturalHeight >= 32 ? { w: im.naturalWidth, h: im.naturalHeight } : null); }; im.onerror = () => { clearTimeout(t); res(null); }; im.referrerPolicy = 'no-referrer'; im.src = url; });
+// Can this picture actually be shown? (works for SVG too, unlike createImageBitmap on iPad)
+function imgDecodes(blob) { return new Promise(res => { const u = URL.createObjectURL(blob), im = new Image(); const done = ok => { URL.revokeObjectURL(u); res(ok && im.naturalWidth > 0); }; im.onload = () => done(true); im.onerror = () => done(false); setTimeout(() => done(false), 8000); im.src = u; }); }
 async function cacheImage(url, cid, name) {
-  try { const r = await fetch(url, { mode: 'cors', referrerPolicy: 'no-referrer' }); if (!r.ok) return null; const b = await r.blob(); if (!/^image\//.test(b.type) || b.size > 6e6) return null; return (await storeFile(new File([b], name, { type: b.type }), cid, name)).id; } catch { return null; }
+  try { const r = await fetch(url, { mode: 'cors', referrerPolicy: 'no-referrer' }); if (!r.ok) return null; const b = await r.blob(); if (!/^image\//.test(b.type) || b.size > 6e6 || !(await imgDecodes(b))) return null; return (await storeFile(new File([b], name, { type: b.type }), cid, name)).id; } catch { return null; }
 }
 async function processMedia(cid) {
   const c = byId(cid); const m = c?.dossier?.media; if (!m) return;
@@ -772,10 +774,20 @@ async function checkAllFiles() {
     i++; st.textContent = `Checking ${i} of ${list.length}: ${f.name}`;
     try {
       if (/pdf/.test(f.type)) { const doc = await openPdf(f.blob); for (let p = 1; p <= doc.numPages; p++) { const pg = await doc.getPage(p); if (p === 1 || p === doc.numPages) { const vp = pg.getViewport({ scale: 0.3 }), cv = document.createElement('canvas'); cv.width = vp.width; cv.height = vp.height; await pg.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise; cv.width = cv.height = 0; } } await doc.destroy?.(); }
-      else { const b = await createImageBitmap(f.blob); b.close?.(); }
+      else if (!(await imgDecodes(f.blob))) throw new Error('picture can’t be decoded');
     } catch (e) { const lost = !(await blobOk(f.blob)); bad.push({ f, lost, why: lost ? 'Its contents were lost from the iPad. Fix: add it again (Files → Add brochures & cards).' : (e?.message || String(e)) }); }
   }
-  st.innerHTML = bad.length ? `<b>${bad.length} of ${list.length} files didn’t open:</b>${bad.map(x => `<div class="item"><b>${esc(x.f.name)}</b> · ${esc(byId(x.f.companyId)?.name || 'no company')}<br><span class="hint">${esc(x.why)}</span></div>`).join('')}${bad.some(x => x.lost) ? `<div class="hint"><b>To repair:</b> Files → Add brochures &amp; cards → pick the same files again from Google Drive. They replace the damaged copies, staying on the same companies.</div>` : ''}${bad.some(x => !x.lost) ? '<div class="hint">For any other reason, send me a screenshot.</div>' : ''}` : `<b>All ${list.length} files open.</b>`;
+  let cleaned = 0;
+  for (const x of bad.filter(x => /^Web (logo|image) - /.test(x.f.name))) {
+    const c = byId(x.f.companyId), m = c?.dossier?.media;
+    if (m) { if (m.logo?.fileId === x.f.id) m.logo = null; m.images = (m.images || []).filter(i => i.fileId !== x.f.id); await put('companies', { ...c, dossier: { ...c.dossier, media: m } }); }
+    if (c?.logoId === x.f.id) await put('companies', { ...byId(c.id), logoId: '' });
+    await del('files', x.f.id); cleaned++;
+  }
+  bad.splice(0, bad.length, ...bad.filter(x => !/^Web (logo|image) - /.test(x.f.name)));
+  if (cleaned) S.files = await DB.all('files');
+  const cleanNote = cleaned ? `<div class="hint">${cleaned} broken picture${cleaned === 1 ? '' : 's'} downloaded from company websites ${cleaned === 1 ? 'was' : 'were'} removed; the next dossier refresh looks for better ones.</div>` : '';
+  st.innerHTML = cleanNote + (bad.length ? `<b>${bad.length} of ${list.length} files didn’t open:</b>${bad.map(x => `<div class="item"><b>${esc(x.f.name)}</b> · ${esc(byId(x.f.companyId)?.name || 'no company')}<br><span class="hint">${esc(x.why)}</span></div>`).join('')}${bad.some(x => x.lost) ? `<div class="hint"><b>To repair:</b> Files → Add brochures &amp; cards → pick the same files again from Google Drive. They replace the damaged copies, staying on the same companies.</div>` : ''}${bad.some(x => !x.lost) ? '<div class="hint">For any other reason, send me a screenshot.</div>' : ''}` : `<b>All ${list.length - cleaned} files open.</b>`);
 }
 async function pdfText(file) {
   await ensurePdfjs();
