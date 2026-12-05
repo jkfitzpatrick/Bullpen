@@ -8,7 +8,7 @@ const safeUrl = u => { u = String(u || '').trim(); if (u && !/^[a-z]+:/i.test(u)
 const link = (u, t) => { const s = safeUrl(u); return s ? `<a href="${esc(s)}" target="_blank" rel="noopener">${esc(t || s.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, ''))}</a>` : esc(t || u || ''); };
 const now = () => new Date().toISOString();
 const uid = s => (String(s || 'x').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'x') + '-' + Math.random().toString(36).slice(2, 7);
-const APP_VERSION = '46 (Dec 5, 2026)';
+const APP_VERSION = '47 (Dec 5, 2026)';
 const norm = s => String(s || '').toLowerCase().replace(/[,.]|\b(inc|llc|ltd|corp|corporation|co|company|technologies|technology)\b/g, '').replace(/\s+/g, ' ').trim();
 const fmt = d => { if (/^\d{4}-\d\d$/.test(String(d))) return new Date(d + '-15T12:00:00').toLocaleDateString(undefined, { month: 'short', year: 'numeric' }); const t = /^\d{4}-\d\d-\d\d$/.test(String(d)) ? new Date(d + 'T12:00:00') : new Date(d); return isNaN(t) ? '' : t.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }); };
 const days = d => (Date.now() - new Date(d).getTime()) / 864e5;
@@ -118,11 +118,12 @@ function route() {
 }
 addEventListener('hashchange', route);
 function brief() {
-  const un = S.news.filter(n => !n.read).map(n => ({ n, s: score(n) })).sort((a, b) => b.s - a.s);
+  const un = S.news.filter(n => !n.read && !n.starred).map(n => ({ n, s: score(n) })).sort((a, b) => b.s - a.s);
   return { must: un.slice(0, 5).map(x => x.n), worth: un.slice(5, 25).map(x => x.n), rest: un.slice(25).map(x => x.n) };
 }
 function render() {
   const b = brief(); $('#nmust').textContent = b.must.length ? String(b.must.length) : '';
+  { const sv = S.news.filter(n => n.starred).length, sb = document.querySelector('#bfilter [data-f=starred]'); if (sb) sb.textContent = sv ? `Saved (${sv})` : 'Saved'; }
   const pend = S.changes.filter(c => c.status === 'pending').length; $('#nchg').textContent = pend ? String(pend) : '';
   if (S.meta.lastRun) $('#lastrun').textContent = 'Last brief ' + new Date(S.meta.lastRun).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
   try { if ('setAppBadge' in navigator && S.meta.badge) b.must.length ? navigator.setAppBadge(b.must.length) : navigator.clearAppBadge(); } catch {}
@@ -145,7 +146,7 @@ function storyCard(n, big) {
   <h3>${esc(n.headline)}</h3><p>${esc(n.summary)}</p>
   ${n.angle || n.action ? `<div class="why">${n.angle ? `<b>Why it matters:</b> ${esc(n.angle)}` : ''}${n.action ? `<br><b>Next step:</b> ${esc(n.action)}` : ''}</div>` : ''}
   <div class="byline">${esc(n.source || '')}${n.source ? ' · ' : ''}${esc(fmt(n.publishedAt || n.createdAt))}</div>${relChips(n)}
-  <div class="sacts">${safeUrl(n.url) ? link(n.url, 'Read the source') : ''}<button class="btn ${big ? '' : 'ghost'} sm" data-act="done" data-id="${esc(n.id)}">${n.read ? 'Mark unread' : 'Done'}</button><button class="btn ghost sm" data-act="star" data-id="${esc(n.id)}">${n.starred ? '★ Starred' : '☆ Star'}</button><button class="btn ghost sm" data-act="askn" data-id="${esc(n.id)}">Ask the Bullpen</button></div></article>`;
+  <div class="sacts">${safeUrl(n.url) ? link(n.url, 'Read the source') : ''}<button class="btn ${big ? '' : 'ghost'} sm" data-act="done" data-id="${esc(n.id)}">${n.read ? 'Mark unread' : 'Done'}</button><button class="btn ghost sm" data-act="star" data-id="${esc(n.id)}">${n.starred ? '★ Saved' : '☆ Save'}</button><button class="btn ghost sm" data-act="askn" data-id="${esc(n.id)}">Ask the Bullpen</button></div></article>`;
 }
 function renderBrief(b) {
   document.querySelectorAll('#bfilter button').forEach(x => x.classList.toggle('on', x.dataset.f === S.bf));
@@ -160,9 +161,9 @@ function renderBrief(b) {
   if (S.bf !== 'brief') {
     const q = S.sq.toLowerCase().trim();
     let list = S.news.slice().sort((a, b) => String(b.publishedAt || b.createdAt).localeCompare(String(a.publishedAt || a.createdAt)));
-    if (S.bf === 'starred') list = list.filter(n => n.starred);
+    list = S.bf === 'starred' ? list.filter(n => n.starred).sort((a, b) => String(b.savedAt || '').localeCompare(String(a.savedAt || ''))) : list.filter(n => !n.starred);
     if (q) list = list.filter(n => [n.headline, n.summary, label(n), n.source, KIND[n.kind]].join(' ').toLowerCase().includes(q));
-    el.innerHTML = list.length ? `<ul class="lines">${list.slice(0, 300).map(lineItem).join('')}</ul>` : `<div class="empty"><h3>Nothing here.</h3></div>`;
+    el.innerHTML = list.length ? `<ul class="lines">${list.slice(0, 300).map(lineItem).join('')}</ul>` : `<div class="empty"><h3>${S.bf === 'starred' ? 'No saved stories yet.' : 'Nothing here.'}</h3>${S.bf === 'starred' ? '<p>Tap ☆ Save on any story to keep it here. Saved stories leave the brief.</p>' : ''}</div>`;
     return;
   }
   if (!b.must.length) {
@@ -178,7 +179,7 @@ function renderBrief(b) {
 function lineItem(n) {
   return `<li class="${n.read ? 'read' : ''}"><details><summary><span class="kick"><span>${esc(KIND[n.kind] || 'News')}</span><span>${esc(label(n))}</span><span class="byline">${esc(fmt(n.publishedAt || n.createdAt))}</span></span><b>${esc(n.headline)}</b></summary>
   <p>${esc(n.summary)}</p>${n.angle ? `<div class="why"><b>Why it matters:</b> ${esc(n.angle)}${n.action ? `<br><b>Next step:</b> ${esc(n.action)}` : ''}</div>` : ''}${relChips(n)}
-  <div class="sacts">${safeUrl(n.url) ? link(n.url, 'Source') : ''}<button class="btn ghost sm" data-act="star" data-id="${esc(n.id)}">${n.starred ? '★' : '☆'}</button><button class="btn ghost sm" data-act="askn" data-id="${esc(n.id)}">Ask</button></div></details>
+  <div class="sacts">${safeUrl(n.url) ? link(n.url, 'Source') : ''}<button class="btn ghost sm" data-act="star" data-id="${esc(n.id)}" aria-label="${n.starred ? 'Remove from saved' : 'Save'}">${n.starred ? '★ Saved' : '☆ Save'}</button><button class="btn ghost sm" data-act="askn" data-id="${esc(n.id)}">Ask</button></div></details>
   <button class="btn ghost sm" data-act="done" data-id="${esc(n.id)}">${n.read ? 'Unread' : 'Done'}</button></li>`;
 }
 
@@ -2022,7 +2023,7 @@ document.addEventListener('click', async e => {
   const a = t.dataset.act, id = t.dataset.id;
   try {
     if (a === 'done') { const n = S.news.find(x => x.id === id); if (n) { await put('news', { ...n, read: !n.read }); render(); } return; }
-    if (a === 'star') { const n = S.news.find(x => x.id === id); if (n) { await put('news', { ...n, starred: !n.starred }); render(); } return; }
+    if (a === 'star') { const n = S.news.find(x => x.id === id); if (n) { const on = !n.starred; await put('news', { ...n, starred: on, savedAt: on ? now() : '' }); toast(on ? 'Saved. Find it under Saved.' : 'Removed from Saved'); render(); } return; }
     if (a === 'askn') { const n = S.news.find(x => x.id === id); if (!n) return; closeAll(); ask(`${label(n)}: "${n.headline}". ${n.summary || ''}\nWhat opening does this create for LimeOwl or my customers, and who in the Bullpen should I connect them with?`); return; }
     if (a === 'open' && S.selMode && t.closest('#dgrid')) { toggleSel(id); return; }
     if (a === 'open') { openCompany(id); return; }
