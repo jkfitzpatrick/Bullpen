@@ -8,7 +8,7 @@ const safeUrl = u => { u = String(u || '').trim(); if (u && !/^[a-z]+:/i.test(u)
 const link = (u, t) => { const s = safeUrl(u); return s ? `<a href="${esc(s)}" target="_blank" rel="noopener">${esc(t || s.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, ''))}</a>` : esc(t || u || ''); };
 const now = () => new Date().toISOString();
 const uid = s => (String(s || 'x').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'x') + '-' + Math.random().toString(36).slice(2, 7);
-const APP_VERSION = '39 (Dec 5, 2026)';
+const APP_VERSION = '40 (Dec 5, 2026)';
 const norm = s => String(s || '').toLowerCase().replace(/[,.]|\b(inc|llc|ltd|corp|corporation|co|company|technologies|technology)\b/g, '').replace(/\s+/g, ' ').trim();
 const fmt = d => { if (/^\d{4}-\d\d$/.test(String(d))) return new Date(d + '-15T12:00:00').toLocaleDateString(undefined, { month: 'short', year: 'numeric' }); const t = /^\d{4}-\d\d-\d\d$/.test(String(d)) ? new Date(d + 'T12:00:00') : new Date(d); return isNaN(t) ? '' : t.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }); };
 const days = d => (Date.now() - new Date(d).getTime()) / 864e5;
@@ -758,6 +758,18 @@ async function ensurePdfjs() {
 }
 const PDF_OPTS = () => { const u = p => new URL(p, location.href).href; return { wasmUrl: u('pdfjs/wasm/'), standardFontDataUrl: u('pdfjs/standard_fonts/'), cMapUrl: u('pdfjs/cmaps/'), cMapPacked: true, iccUrl: u('pdfjs/iccs/'), isEvalSupported: false, stopAtErrors: false }; };
 async function openPdf(blob) { await ensurePdfjs(); return window.pdfjsLib.getDocument({ data: new Uint8Array(await blob.arrayBuffer()), ...PDF_OPTS() }).promise; }
+// Test-open every file so problems show up here, not in front of a customer
+async function checkAllFiles() {
+  const st = $('#fcheckst'), list = S.files.filter(f => /pdf/.test(f.type) || /^image\//.test(f.type)); const bad = []; let i = 0;
+  for (const f of list) {
+    i++; st.textContent = `Checking ${i} of ${list.length}: ${f.name}`;
+    try {
+      if (/pdf/.test(f.type)) { const doc = await openPdf(f.blob); for (let p = 1; p <= doc.numPages; p++) { const pg = await doc.getPage(p); if (p === 1 || p === doc.numPages) { const vp = pg.getViewport({ scale: 0.3 }), cv = document.createElement('canvas'); cv.width = vp.width; cv.height = vp.height; await pg.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise; cv.width = cv.height = 0; } } await doc.destroy?.(); }
+      else { const b = await createImageBitmap(f.blob); b.close?.(); }
+    } catch (e) { bad.push({ f, why: e?.message || String(e) }); }
+  }
+  st.innerHTML = bad.length ? `<b>${bad.length} of ${list.length} files didn’t open:</b>${bad.map(x => `<div class="item"><b>${esc(x.f.name)}</b> · ${esc(byId(x.f.companyId)?.name || 'no company')}<br><span class="hint">${esc(x.why)}</span></div>`).join('')}<div class="hint">Send me a screenshot of this list and I’ll fix them.</div>` : `<b>All ${list.length} files open.</b>`;
+}
 async function pdfText(file) {
   await ensurePdfjs();
   const doc = await openPdf(file); let text = '';
@@ -1922,6 +1934,7 @@ document.addEventListener('click', async e => {
       S.handoff = pick; S.unmatched = []; $('#fmatchst').textContent = ''; location.hash = 'add'; setTimeout(() => { $('#astatus').textContent = `Reading ${pick.length} file${pick.length === 1 ? '' : 's'} from Files…`; $('#aread').click(); }, 300); return; }
     if (a === 'pz') { pdfZoomAction(id); return; }
     if (a === 'fullscan') { viewFile(id, true); return; }
+    if (a === 'fcheck') { t.disabled = true; try { await checkAllFiles(); } finally { t.disabled = false; } return; }
     if (a === 'fev') { S.fev = id; renderFiles(); return; }
     if (a === 'tag') { S.tag = S.tag === id ? '' : id; renderDir(); return; }
     if (a === 'close') { closeAll(); return; }
