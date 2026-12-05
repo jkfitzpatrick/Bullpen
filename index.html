@@ -12,7 +12,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" href="icon-192.png">
-<title>The Bullpen</title>
+<title>BullPen Daily</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,500;6..72,700;6..72,800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
@@ -105,6 +105,10 @@ label.l{display:block;font-size:13px;font-weight:600;color:var(--mute);margin:12
 .pdfpages{width:100%;box-sizing:border-box;height:100%;overflow:auto;-webkit-overflow-scrolling:touch;background:#525659;padding:12px;touch-action:pan-x pan-y}
 .pslot{margin:0 auto 12px;background:#fff;box-shadow:0 2px 12px rgba(0,0,0,.4);border-radius:2px;overflow:hidden}
 .pslot canvas{display:block;width:100%;height:100%}
+.orow{display:grid;grid-template-columns:150px 1fr;gap:16px;padding:14px 0;border-top:1px solid var(--rule)}
+.orow .amt{font-family:Newsreader,Georgia,serif;font-size:26px;font-weight:800;line-height:1.1}
+.orow .tag{display:inline-block;font-size:12px;font-weight:700;padding:2px 8px;border-radius:999px;background:var(--lime);color:var(--limeink);margin-left:6px}
+@media (max-width:640px){.orow{grid-template-columns:1fr;gap:4px}}
 .ccard{text-align:left;border:1px solid var(--rule);border-radius:14px;padding:16px;background:var(--card);cursor:pointer;display:flex;flex-direction:column;gap:6px}
 .ccard h3{font-size:22px}
 .tier{font-size:11px;font-weight:700;border-radius:4px;padding:1px 6px;align-self:flex-start}
@@ -195,9 +199,10 @@ tr.click{cursor:pointer}
 <header class="mast">
   <div class="wrap">
     <div class="mtop"><span id="today"></span><span id="dstatus" class="spend"></span><span id="lastrun">Brief not run yet</span></div>
-    <h1 class="title"><img src="limeowl-logo.jpg" width="600" height="556" alt="LimeOwl Training Technologies">The Bullpen</h1>
+    <h1 class="title"><img src="limeowl-logo.jpg" width="600" height="556" alt="LimeOwl Training Technologies">BullPen Daily</h1>
     <nav class="nav" aria-label="Sections">
       <a href="#brief" data-v="brief">Morning brief <b id="nmust"></b></a>
+      <a href="#osha" data-v="osha">OSHA fines</a>
       <a href="#directory" data-v="directory">Directory</a>
       <a href="#people" data-v="people">Leadership</a>
       <a href="#match" data-v="match">Ask</a>
@@ -292,6 +297,12 @@ tr.click{cursor:pointer}
   </section>
 
   <!-- FILES -->
+  <section class="sec" id="v-osha" hidden>
+    <div class="bar"><h2>OSHA fines over $150,000</h2><div class="sacts" style="margin:0"><span class="hint" id="oshaupd"></span><button class="btn lime" id="oshabtn">Refresh</button></div></div>
+    <p class="hint">Penalties of more than $150,000 that the Occupational Safety and Health Administration (OSHA) announced in the last 90 days, taken from U.S. Department of Labor news releases. Most are proposed penalties, which employers can contest. Refreshing searches the web (roughly 50¢–$1 on your Claude API key).</p>
+    <div class="chips" id="oshasort" style="margin:6px 0 12px"><button class="chip on" data-osort="date">Newest first</button><button class="chip" data-osort="amount">Largest first</button><button class="chip" data-osort="training">Training cited first</button></div>
+    <div id="oshalist"></div>
+  </section>
   <section class="sec" id="v-files" hidden>
     <div class="bar"><h2 style="font-size:36px">Files</h2><span class="hint" id="fcount"></span></div>
     <input class="f" id="fq" type="search" placeholder="Search by company or file name, event, or what they advertised">

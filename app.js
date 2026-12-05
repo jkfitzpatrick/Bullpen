@@ -8,7 +8,7 @@ const safeUrl = u => { u = String(u || '').trim(); if (u && !/^[a-z]+:/i.test(u)
 const link = (u, t) => { const s = safeUrl(u); return s ? `<a href="${esc(s)}" target="_blank" rel="noopener">${esc(t || s.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, ''))}</a>` : esc(t || u || ''); };
 const now = () => new Date().toISOString();
 const uid = s => (String(s || 'x').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'x') + '-' + Math.random().toString(36).slice(2, 7);
-const APP_VERSION = '45 (Dec 5, 2026)';
+const APP_VERSION = '46 (Dec 5, 2026)';
 const norm = s => String(s || '').toLowerCase().replace(/[,.]|\b(inc|llc|ltd|corp|corporation|co|company|technologies|technology)\b/g, '').replace(/\s+/g, ' ').trim();
 const fmt = d => { if (/^\d{4}-\d\d$/.test(String(d))) return new Date(d + '-15T12:00:00').toLocaleDateString(undefined, { month: 'short', year: 'numeric' }); const t = /^\d{4}-\d\d-\d\d$/.test(String(d)) ? new Date(d + 'T12:00:00') : new Date(d); return isNaN(t) ? '' : t.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }); };
 const days = d => (Date.now() - new Date(d).getTime()) / 864e5;
@@ -104,7 +104,7 @@ function score(n) {
   if (n.deadline && days(n.deadline) < 0 && days(n.deadline) > -45) s += 1.5;
   return s;
 }
-const VIEWS = ['brief', 'directory', 'people', 'match', 'briefs', 'projects', 'files', 'add', 'changes', 'settings'];
+const VIEWS = ['brief', 'osha', 'directory', 'people', 'match', 'briefs', 'projects', 'files', 'add', 'changes', 'settings'];
 function route() {
   const h = location.hash.slice(1); S.view = VIEWS.includes(h) ? h : 'brief';
   for (const v of VIEWS) $('#v-' + v).hidden = v !== S.view;
@@ -113,6 +113,7 @@ function route() {
   if (S.open || S.openP) closeAll();
   if (S.view === 'settings') fillSettings();
   if (S.view === 'add') addModeNote();
+  if (S.view === 'osha') renderOsha();
   render(); scrollTo(0, 0);
 }
 addEventListener('hashchange', route);
@@ -789,6 +790,47 @@ async function checkAllFiles() {
   const cleanNote = cleaned ? `<div class="hint">${cleaned} broken picture${cleaned === 1 ? '' : 's'} downloaded from company websites ${cleaned === 1 ? 'was' : 'were'} removed; the next dossier refresh looks for better ones.</div>` : '';
   st.innerHTML = cleanNote + (bad.length ? `<b>${bad.length} of ${list.length} files didn’t open:</b>${bad.map(x => `<div class="item"><b>${esc(x.f.name)}</b> · ${esc(byId(x.f.companyId)?.name || 'no company')}<br><span class="hint">${esc(x.why)}</span></div>`).join('')}${bad.some(x => x.lost) ? `<div class="hint"><b>To repair:</b> Files → Add brochures &amp; cards → pick the same files again from Google Drive. They replace the damaged copies, staying on the same companies.</div>` : ''}${bad.some(x => !x.lost) ? '<div class="hint">For any other reason, send me a screenshot.</div>' : ''}` : `<b>All ${list.length - cleaned} files open.</b>`);
 }
+/* ---------- OSHA fines over $150,000 (last 90 days) ---------- */
+const OSHA_MIN = 150000, OSHA_DAYS = 90;
+const ymd = d => new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+function oshaItems() {
+  const since = ymd(new Date(Date.now() - OSHA_DAYS * 864e5));
+  let xs = ((S.meta.osha || {}).items || []).filter(x => x.amount >= OSHA_MIN && String(x.date) >= since);
+  const k = S.oshaSort || 'date';
+  xs.sort((a, b) => k === 'amount' ? b.amount - a.amount : k === 'training' ? (b.training ? 1 : 0) - (a.training ? 1 : 0) || String(b.date).localeCompare(String(a.date)) : String(b.date).localeCompare(String(a.date)));
+  return xs;
+}
+const money = n => '$' + Math.round(n).toLocaleString('en-US');
+function renderOsha() {
+  const o = S.meta.osha || {}, xs = oshaItems(), el = $('#oshalist');
+  $('#oshaupd').textContent = o.fetchedAt ? `Updated ${fmt(o.fetchedAt)}` : 'Not checked yet';
+  document.querySelectorAll('[data-osort]').forEach(b => b.classList.toggle('on', b.dataset.osort === (S.oshaSort || 'date')));
+  if (!xs.length) { el.innerHTML = `<div class="empty"><h3>${o.fetchedAt ? 'No fines over $150,000 found in the last 90 days.' : 'Tap Refresh to find recent OSHA fines.'}</h3><p class="hint">${hasKey() ? '' : 'Add your Claude API key in Settings first.'}</p></div>`; return; }
+  const total = xs.reduce((t, x) => t + x.amount, 0), tr = xs.filter(x => x.training).length;
+  el.innerHTML = `<p><b>${xs.length} employer${xs.length === 1 ? '' : 's'} · ${money(total)} in penalties</b>${tr ? ` · inadequate training cited in ${tr}` : ''}</p>` + xs.map(x => `<div class="orow"><div><div class="amt">${money(x.amount)}</div><div class="hint">${esc(fmt(x.date))}${x.status ? ' · ' + esc(x.status) : ''}</div></div>
+    <div><b>${esc(x.employer)}</b>${x.training ? '<span class="tag">Training cited</span>' : ''}<div class="hint">${esc([x.location, x.industry].filter(Boolean).join(' · '))}</div>
+    <div style="margin-top:4px">${esc(x.what || '')}</div>${x.training && x.trainingNote ? `<div class="hint" style="margin-top:4px"><b>Training:</b> ${esc(x.trainingNote)}</div>` : ''}${safeUrl(x.url) ? `<div style="margin-top:4px">${link(x.url, 'Source: ' + (x.source || 'U.S. Department of Labor'))}</div>` : ''}</div></div>`).join('');
+}
+async function refreshOsha(btn) {
+  if (!hasKey()) { toast('Add your Claude API key in Settings first.'); return; }
+  const since = ymd(new Date(Date.now() - OSHA_DAYS * 864e5)), today = ymd(new Date());
+  btn.disabled = true; btn.textContent = 'Searching…';
+  try {
+    const prompt = `Find every Occupational Safety and Health Administration (OSHA) enforcement case announced between ${since} and ${today} where the total penalties are more than $${OSHA_MIN.toLocaleString('en-US')}.
+Look first at U.S. Department of Labor news releases (dol.gov/newsroom/releases/osha and the OSHA regional news release pages), then reputable news coverage of them. Search several times (by month and region) so the list is complete.
+For each case reply with: employer (as named), location (city, state), industry, amount (total penalties in US dollars, a number), date (YYYY-MM-DD the release was issued), status ("proposed" unless the release says the penalty is final or settled), what (one or two sentences on the hazards and violations), training (true only if the release cites inadequate or missing employee training), trainingNote (one sentence on the training failure, or ""), url (the Department of Labor release if there is one), source (site or publication name).
+Only include cases you found in a source with the dollar amount stated; never estimate. Reply with only JSON: {"items":[...]}`;
+    const out = parseJSON(await claudeSearch({ model: S.settings.model, system: 'You are a careful research assistant. Report only facts found in sources.', prompt, maxUses: 14, max_tokens: 8000, fetchPages: true }));
+    const found = (out?.items || []).map(x => ({ employer: String(x.employer || '').trim(), location: String(x.location || ''), industry: String(x.industry || ''), amount: Number(String(x.amount).replace(/[^0-9.]/g, '')) || 0, date: String(x.date || '').slice(0, 10), status: String(x.status || 'proposed'), what: String(x.what || ''), training: x.training === true, trainingNote: String(x.trainingNote || ''), url: safeUrl(x.url) || '', source: String(x.source || '') })).filter(x => x.employer && x.amount && /^\d{4}-\d\d-\d\d$/.test(x.date));
+    const keyOf = x => x.url || `${norm(x.employer)}|${x.amount}`, all = new Map();
+    for (const x of [...((S.meta.osha || {}).items || []), ...found]) all.set(keyOf(x), x);
+    await setMeta('osha', { fetchedAt: now(), items: [...all.values()].filter(x => x.date >= since) });
+    renderOsha(); toast(`${oshaItems().length} fines over $150,000 in the last 90 days`);
+  } catch (e) { toast('Couldn’t refresh: ' + e.message); }
+  finally { btn.disabled = false; btn.textContent = 'Refresh'; }
+}
+$('#oshabtn').addEventListener('click', e => refreshOsha(e.currentTarget));
+$('#oshasort').addEventListener('click', e => { const b = e.target.closest('[data-osort]'); if (!b) return; S.oshaSort = b.dataset.osort; renderOsha(); });
 async function pdfText(file) {
   await ensurePdfjs();
   const doc = await openPdf(file); let text = '';
