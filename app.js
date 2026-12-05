@@ -8,7 +8,7 @@ const safeUrl = u => { u = String(u || '').trim(); if (u && !/^[a-z]+:/i.test(u)
 const link = (u, t) => { const s = safeUrl(u); return s ? `<a href="${esc(s)}" target="_blank" rel="noopener">${esc(t || s.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, ''))}</a>` : esc(t || u || ''); };
 const now = () => new Date().toISOString();
 const uid = s => (String(s || 'x').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'x') + '-' + Math.random().toString(36).slice(2, 7);
-const APP_VERSION = '40 (Dec 5, 2026)';
+const APP_VERSION = '41 (Dec 5, 2026)';
 const norm = s => String(s || '').toLowerCase().replace(/[,.]|\b(inc|llc|ltd|corp|corporation|co|company|technologies|technology)\b/g, '').replace(/\s+/g, ' ').trim();
 const fmt = d => { if (/^\d{4}-\d\d$/.test(String(d))) return new Date(d + '-15T12:00:00').toLocaleDateString(undefined, { month: 'short', year: 'numeric' }); const t = /^\d{4}-\d\d-\d\d$/.test(String(d)) ? new Date(d + 'T12:00:00') : new Date(d); return isNaN(t) ? '' : t.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }); };
 const days = d => (Date.now() - new Date(d).getTime()) / 864e5;
@@ -601,7 +601,11 @@ function renderPerson() {
 const formObj = f => Object.fromEntries([...new FormData(f).entries()].map(([k, v]) => [k, String(v).trim()]));
 
 /* ---------- files ---------- */
+// Copy the bytes: a File picked from Google Drive/Files is only a link to a temporary copy that iPadOS later deletes
+async function ownBlob(file) { return new Blob([await file.arrayBuffer()], { type: file.type || 'application/octet-stream' }); }
+async function blobOk(b) { try { await b.slice(0, 16).arrayBuffer(); return true; } catch { return false; } }
 async function storeFile(file, companyId, name, extra = {}) {
+  file = await ownBlob(file).then(b => Object.assign(b, { name: file.name })).catch(() => file);
   const f = { id: uid(name || file.name || 'file'), companyId, name: name || file.name || 'file', type: file.type || 'application/octet-stream', size: file.size || 0, at: now(), blob: file, ...(extra.event ? { event: extra.event } : {}), ...(extra.advertised ? { advertised: extra.advertised } : {}), ...(extra.tags?.length ? { tags: extra.tags } : {}) };
   await put('files', f); return f;
 }
@@ -630,7 +634,7 @@ async function renderPdfPages(f, url) {
     const first = await doc.getPage(1), b1 = first.getViewport({ scale: 1 });
     for (let i = 1; i <= n; i++) { const slot = document.createElement('div'); slot.className = 'pslot'; box.append(slot); PV.pages.push({ i, slot, bw: b1.width, bh: b1.height, pg: i === 1 ? first : null, drawn: 0, busy: false }); }
     layoutPdf(); box.onscroll = () => schedulePdfDraw(); schedulePdfDraw(0);
-  } catch (e) { if (tok === pdfViewTok && box) box.innerHTML = `<div style="color:#eee;padding:30px;text-align:center"><p>This file couldn’t be opened here (${esc(e?.message || 'unknown error')}).</p><p><button class="btn sm" data-act="share" data-id="${esc(f.id)}">Open it in another app</button></p></div>`; }
+  } catch (e) { const lost = !(await blobOk(f.blob)); if (tok === pdfViewTok && box) box.innerHTML = `<div style="color:#eee;padding:30px;text-align:center"><p>${lost ? 'This file’s contents were lost from the iPad. Add it again from Google Drive (Files → Add brochures &amp; cards) and it will be repaired in place.' : `This file couldn’t be opened here (${esc(e?.message || 'unknown error')}).`}</p><p><button class="btn sm" data-act="share" data-id="${esc(f.id)}">Open it in another app</button></p></div>`; }
 }
 function layoutPdf() { for (const P of PV.pages) { const w = PV.fitW * PV.z; P.slot.style.width = w + 'px'; P.slot.style.height = (w * P.bh / P.bw) + 'px'; } }
 let pdfDrawT = 0;
@@ -706,14 +710,17 @@ $('#fq').addEventListener('input', e => { S.fq = e.target.value; renderFiles(); 
 document.addEventListener('change', async e => {
   if (e.target.dataset?.assign) { const f = S.files.find(x => x.id === e.target.dataset.assign), c = byId(e.target.value); if (f && c) { Object.assign(f, { companyId: c.id, event: f.event || (c.events || [])[0] || '' }); await DB.put('files', f); toast(`Attached to ${c.name}`); renderFiles(); } return; }
   if (e.target.id !== 'fmatch') return; const fs = [...e.target.files]; let ok = 0, dup = 0; const miss = [];
-  const have = new Set(S.files.map(x => `${String(x.name).toLowerCase()}|${x.size || 0}`));
+  const have = new Set(S.files.map(x => `${String(x.name).toLowerCase()}|${x.size || 0}`)); let fixed = 0;
   for (const f of fs) {
-    if (have.has(`${f.name.toLowerCase()}|${f.size}`)) { dup++; continue; }
+    if (have.has(`${f.name.toLowerCase()}|${f.size}`)) {
+      const old = S.files.find(x => `${String(x.name).toLowerCase()}|${x.size || 0}` === `${f.name.toLowerCase()}|${f.size}`);
+      if (old && !(await blobOk(old.blob))) { try { old.blob = await ownBlob(f); delete old.thumbV; delete old.thumbFailed; await DB.put('files', old); fixed++; } catch {} } else dup++;
+      continue; }
     const c = companyForFile(f.name); if (!c) { miss.push(f); continue; }
     await storeFile(f, c.id, undefined, { event: (c.events || [])[0] || '' }); have.add(`${f.name.toLowerCase()}|${f.size}`); ok++;
   }
   S.files = await DB.all('files'); e.target.value = '';
-  $('#fmatchst').innerHTML = `<b>${ok} attached to their companies.</b>${dup ? ` ${dup} already in the Bullpen, skipped.` : ''}${miss.length ? `<div class="panel" style="margin-top:10px"><b>${miss.length} from companies not in the Bullpen yet</b><div class="hint">Claude can read these and add the companies (about 3–15¢ each). Untick anything that isn’t a brochure or card.</div>${miss.map((f, i) => `<label class="l" style="display:flex;gap:8px;align-items:center;margin:6px 0"><input type="checkbox" data-newf="${i}" checked> ${esc(f.name)}</label>`).join('')}<div class="sacts"><button class="btn lime sm" data-act="fnew">Read these and add the companies</button></div></div>` : ''}`;
+  $('#fmatchst').innerHTML = `<b>${ok} attached to their companies.</b>${fixed ? ` <b>${fixed} damaged copies repaired.</b>` : ''}${dup ? ` ${dup} already in the Bullpen, skipped.` : ''}${miss.length ? `<div class="panel" style="margin-top:10px"><b>${miss.length} from companies not in the Bullpen yet</b><div class="hint">Claude can read these and add the companies (about 3–15¢ each). Untick anything that isn’t a brochure or card.</div>${miss.map((f, i) => `<label class="l" style="display:flex;gap:8px;align-items:center;margin:6px 0"><input type="checkbox" data-newf="${i}" checked> ${esc(f.name)}</label>`).join('')}<div class="sacts"><button class="btn lime sm" data-act="fnew">Read these and add the companies</button></div></div>` : ''}`;
   S.unmatched = miss;
   renderFiles();
 });
@@ -766,9 +773,9 @@ async function checkAllFiles() {
     try {
       if (/pdf/.test(f.type)) { const doc = await openPdf(f.blob); for (let p = 1; p <= doc.numPages; p++) { const pg = await doc.getPage(p); if (p === 1 || p === doc.numPages) { const vp = pg.getViewport({ scale: 0.3 }), cv = document.createElement('canvas'); cv.width = vp.width; cv.height = vp.height; await pg.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise; cv.width = cv.height = 0; } } await doc.destroy?.(); }
       else { const b = await createImageBitmap(f.blob); b.close?.(); }
-    } catch (e) { bad.push({ f, why: e?.message || String(e) }); }
+    } catch (e) { const lost = !(await blobOk(f.blob)); bad.push({ f, lost, why: lost ? 'Its contents were lost from the iPad. Fix: add it again (Files → Add brochures & cards).' : (e?.message || String(e)) }); }
   }
-  st.innerHTML = bad.length ? `<b>${bad.length} of ${list.length} files didn’t open:</b>${bad.map(x => `<div class="item"><b>${esc(x.f.name)}</b> · ${esc(byId(x.f.companyId)?.name || 'no company')}<br><span class="hint">${esc(x.why)}</span></div>`).join('')}<div class="hint">Send me a screenshot of this list and I’ll fix them.</div>` : `<b>All ${list.length} files open.</b>`;
+  st.innerHTML = bad.length ? `<b>${bad.length} of ${list.length} files didn’t open:</b>${bad.map(x => `<div class="item"><b>${esc(x.f.name)}</b> · ${esc(byId(x.f.companyId)?.name || 'no company')}<br><span class="hint">${esc(x.why)}</span></div>`).join('')}${bad.some(x => x.lost) ? `<div class="hint"><b>To repair:</b> Files → Add brochures &amp; cards → pick the same files again from Google Drive. They replace the damaged copies, staying on the same companies.</div>` : ''}${bad.some(x => !x.lost) ? '<div class="hint">For any other reason, send me a screenshot.</div>' : ''}` : `<b>All ${list.length} files open.</b>`;
 }
 async function pdfText(file) {
   await ensurePdfjs();
