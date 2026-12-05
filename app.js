@@ -589,7 +589,25 @@ function viewFile(id) {
   if (viewUrl) URL.revokeObjectURL(viewUrl); viewUrl = URL.createObjectURL(f.blob);
   const v = $('#viewer'); v.hidden = false;
   const isImg = /^image\//.test(f.type), isPdf = f.type === 'application/pdf';
-  v.innerHTML = `<header><b>${esc(f.name)}</b><span class="sacts" style="margin:0"><button class="btn ghost sm" data-act="share" data-id="${esc(f.id)}">Share / Save</button><button class="btn sm" data-act="closeview">Close</button></span></header><div class="body">${isImg ? `<img src="${viewUrl}" alt="">` : isPdf ? `<iframe src="${viewUrl}" title="${esc(f.name)}"></iframe>` : `<p class="hint" style="padding:30px">This file type can’t be previewed. Use Share / Save to open it in another app.</p>`}</div>`;
+  v.innerHTML = `<header><b>${esc(f.name)}</b><span class="sacts" style="margin:0"><button class="btn ghost sm" data-act="share" data-id="${esc(f.id)}">Share / Save</button><button class="btn sm" data-act="closeview">Close</button></span></header><div class="body">${isImg ? `<img src="${viewUrl}" alt="">` : isPdf ? `<div class="pdfpages" id="pdfpages"><p class="hint" style="color:#ddd">Opening…</p></div>` : `<p class="hint" style="padding:30px">This file type can’t be previewed. Use Share / Save to open it in another app.</p>`}</div>`;
+  if (isPdf) renderPdfPages(f, viewUrl);
+}
+// Draws every page (iPad shows only page 1 of a PDF embedded in a page)
+let pdfViewTok = 0;
+async function renderPdfPages(f, url) {
+  const tok = ++pdfViewTok, box = $('#pdfpages');
+  try {
+    await ensurePdfjs();
+    const doc = await window.pdfjsLib.getDocument({ data: await f.blob.arrayBuffer() }).promise; if (tok !== pdfViewTok) return;
+    box.innerHTML = ''; const n = doc.numPages, cssW = Math.min(box.clientWidth - 24 || 800, 1100), dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const lab = document.createElement('div'); lab.className = 'hint'; lab.style.color = '#ddd'; lab.textContent = `${n} page${n === 1 ? '' : 's'}`; box.append(lab);
+    for (let i = 1; i <= n; i++) {
+      if (tok !== pdfViewTok || $('#viewer').hidden) return;
+      const pg = await doc.getPage(i), base = pg.getViewport({ scale: 1 }), vp = pg.getViewport({ scale: cssW / base.width * dpr });
+      const cv = document.createElement('canvas'); cv.width = vp.width; cv.height = vp.height; cv.style.width = cssW + 'px'; box.append(cv);
+      await pg.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
+    }
+  } catch { if (tok === pdfViewTok && box) box.innerHTML = `<iframe src="${url}" title="${esc(f.name)}" style="width:100%;height:100%;border:0;background:#fff"></iframe>`; }
 }
 async function shareFile(id) {
   const f = S.files.find(x => x.id === id); if (!f) return;
