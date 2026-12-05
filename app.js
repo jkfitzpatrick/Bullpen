@@ -589,26 +589,57 @@ function viewFile(id) {
   if (viewUrl) URL.revokeObjectURL(viewUrl); viewUrl = URL.createObjectURL(f.blob);
   const v = $('#viewer'); v.hidden = false;
   const isImg = /^image\//.test(f.type), isPdf = f.type === 'application/pdf';
-  v.innerHTML = `<header><b>${esc(f.name)}</b><span class="sacts" style="margin:0"><button class="btn ghost sm" data-act="share" data-id="${esc(f.id)}">Share / Save</button><button class="btn sm" data-act="closeview">Close</button></span></header><div class="body">${isImg ? `<img src="${viewUrl}" alt="">` : isPdf ? `<div class="pdfpages" id="pdfpages"><p class="hint" style="color:#ddd">Opening…</p></div>` : `<p class="hint" style="padding:30px">This file type can’t be previewed. Use Share / Save to open it in another app.</p>`}</div>`;
+  v.innerHTML = `<header><b>${esc(f.name)}</b><span class="sacts" style="margin:0">${isPdf ? `<button class="btn ghost sm" data-act="pz" data-id="out" aria-label="Zoom out">−</button><button class="btn ghost sm" data-act="pz" data-id="in" aria-label="Zoom in">+</button><button class="btn ghost sm" data-act="pz" data-id="fit">Fit width</button><button class="btn ghost sm" data-act="pz" data-id="page">Whole page</button>` : ''}<button class="btn ghost sm" data-act="share" data-id="${esc(f.id)}">Share / Save</button><button class="btn sm" data-act="closeview">Close</button></span></header><div class="body">${isImg ? `<img src="${viewUrl}" alt="">` : isPdf ? `<div class="pdfpages" id="pdfpages"><p class="hint" style="color:#ddd">Opening…</p></div>` : `<p class="hint" style="padding:30px">This file type can’t be previewed. Use Share / Save to open it in another app.</p>`}</div>`;
   if (isPdf) renderPdfPages(f, viewUrl);
 }
-// Draws every page (iPad shows only page 1 of a PDF embedded in a page)
-let pdfViewTok = 0;
+// Draws every page (iPad shows only page 1 of a PDF embedded in a page), with zoom
+let pdfViewTok = 0, PV = null;
 async function renderPdfPages(f, url) {
   const tok = ++pdfViewTok, box = $('#pdfpages');
   try {
     await ensurePdfjs();
     const doc = await window.pdfjsLib.getDocument({ data: await f.blob.arrayBuffer() }).promise; if (tok !== pdfViewTok) return;
-    box.innerHTML = ''; const n = doc.numPages, cssW = Math.min(box.clientWidth - 24 || 800, 1100), dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const lab = document.createElement('div'); lab.className = 'hint'; lab.style.color = '#ddd'; lab.textContent = `${n} page${n === 1 ? '' : 's'}`; box.append(lab);
+    box.innerHTML = ''; const n = doc.numPages, fitW = Math.min((box.clientWidth || 800) - 24, 1100);
+    const lab = document.createElement('div'); lab.className = 'hint'; lab.style.cssText = 'color:#ddd;text-align:center;margin-bottom:8px'; lab.textContent = `${n} page${n === 1 ? '' : 's'} · pinch or use − + to zoom`; box.append(lab);
+    PV = { tok, z: 1, fitW, pages: [] };
     for (let i = 1; i <= n; i++) {
       if (tok !== pdfViewTok || $('#viewer').hidden) return;
-      const pg = await doc.getPage(i), base = pg.getViewport({ scale: 1 }), vp = pg.getViewport({ scale: cssW / base.width * dpr });
-      const cv = document.createElement('canvas'); cv.width = vp.width; cv.height = vp.height; cv.style.width = cssW + 'px'; box.append(cv);
-      await pg.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
+      const pg = await doc.getPage(i), base = pg.getViewport({ scale: 1 }); const cv = document.createElement('canvas'); box.append(cv);
+      const P = { pg, cv, bw: base.width, bh: base.height, drawn: 0, task: null }; PV.pages.push(P); await drawPdfPage(P);
     }
   } catch { if (tok === pdfViewTok && box) box.innerHTML = `<iframe src="${url}" title="${esc(f.name)}" style="width:100%;height:100%;border:0;background:#fff"></iframe>`; }
 }
+async function drawPdfPage(P) {
+  const cssW = PV.fitW * PV.z, dpr = Math.min(window.devicePixelRatio || 1, 2), scale = Math.min(cssW / P.bw * dpr, 4096 / P.bw);
+  P.cv.style.width = cssW + 'px'; if (Math.abs(P.drawn - scale) < 0.01) return;
+  try { P.task?.cancel(); } catch {}
+  const vp = P.pg.getViewport({ scale }), off = document.createElement('canvas'); off.width = vp.width; off.height = vp.height;
+  P.task = P.pg.render({ canvasContext: off.getContext('2d'), viewport: vp });
+  try { await P.task.promise; P.cv.width = off.width; P.cv.height = off.height; P.cv.getContext('2d').drawImage(off, 0, 0); P.drawn = scale; } catch {}
+}
+let pzTimer = 0;
+function setPdfZoom(z, live) {
+  if (!PV) return; const box = $('#pdfpages'); if (!box) return;
+  const old = PV.z; PV.z = Math.max(0.25, Math.min(5, z));
+  const cx = box.scrollLeft + box.clientWidth / 2, cy = box.scrollTop + box.clientHeight / 2, k = PV.z / old;
+  for (const P of PV.pages) P.cv.style.width = PV.fitW * PV.z + 'px';
+  box.scrollLeft = cx * k - box.clientWidth / 2; box.scrollTop = cy * k - box.clientHeight / 2;
+  clearTimeout(pzTimer); pzTimer = setTimeout(async () => { for (const P of PV.pages) await drawPdfPage(P); }, live ? 250 : 0);
+}
+function pdfZoomAction(kind) {
+  if (!PV) return; const box = $('#pdfpages');
+  if (kind === 'in') setPdfZoom(PV.z * 1.35); else if (kind === 'out') setPdfZoom(PV.z / 1.35); else if (kind === 'fit') setPdfZoom(1);
+  else if (kind === 'page') { const P = PV.pages[0]; if (!P) return; const mid = box.scrollTop + box.clientHeight / 2, cur = PV.pages.findIndex(x => x.cv.offsetTop + x.cv.offsetHeight > mid);
+    setPdfZoom((box.clientHeight - 24) / (P.bh * PV.fitW / P.bw)); const t = PV.pages[Math.max(0, cur)]?.cv; if (t) { box.scrollTop = t.offsetTop - 12; box.scrollLeft = 0; } }
+}
+document.addEventListener('gesturestart', e => { if (!e.target.closest?.('#pdfpages') || !PV) return; e.preventDefault(); PV.g0 = PV.z; }, { passive: false });
+document.addEventListener('gesturechange', e => { if (!e.target.closest?.('#pdfpages') || !PV || PV.g0 == null) return; e.preventDefault(); setPdfZoom(PV.g0 * e.scale, true); }, { passive: false });
+document.addEventListener('gestureend', e => { if (PV) PV.g0 = null; });
+// two-finger pinch for browsers without gesture events
+let pinch0 = null;
+document.addEventListener('touchstart', e => { if (e.touches.length === 2 && e.target.closest?.('#pdfpages') && PV && !('ongesturestart' in window)) { const [a, b] = e.touches; pinch0 = { d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), z: PV.z }; } }, { passive: true });
+document.addEventListener('touchmove', e => { if (pinch0 && e.touches.length === 2) { e.preventDefault(); const [a, b] = e.touches; setPdfZoom(pinch0.z * Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) / pinch0.d, true); } }, { passive: false });
+document.addEventListener('touchend', () => { pinch0 = null; });
 async function shareFile(id) {
   const f = S.files.find(x => x.id === id); if (!f) return;
   const file = new File([f.blob], f.name, { type: f.type });
@@ -1844,6 +1875,7 @@ document.addEventListener('click', async e => {
     if (a === 'fnew') { const pick = [...document.querySelectorAll('[data-newf]')].filter(x => x.checked).map(x => S.unmatched[+x.dataset.newf]).filter(Boolean); if (!pick.length) { toast('Tick at least one file.'); return; }
       if (!hasKey()) { toast('Add your Claude API key in Settings first.'); return; }
       S.handoff = pick; S.unmatched = []; $('#fmatchst').textContent = ''; location.hash = 'add'; setTimeout(() => { $('#astatus').textContent = `Reading ${pick.length} file${pick.length === 1 ? '' : 's'} from Files…`; $('#aread').click(); }, 300); return; }
+    if (a === 'pz') { pdfZoomAction(id); return; }
     if (a === 'fev') { S.fev = id; renderFiles(); return; }
     if (a === 'tag') { S.tag = S.tag === id ? '' : id; renderDir(); return; }
     if (a === 'close') { closeAll(); return; }
