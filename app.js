@@ -8,7 +8,7 @@ const safeUrl = u => { u = String(u || '').trim(); if (u && !/^[a-z]+:/i.test(u)
 const link = (u, t) => { const s = safeUrl(u); return s ? `<a href="${esc(s)}" target="_blank" rel="noopener">${esc(t || s.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, ''))}</a>` : esc(t || u || ''); };
 const now = () => new Date().toISOString();
 const uid = s => (String(s || 'x').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'x') + '-' + Math.random().toString(36).slice(2, 7);
-const APP_VERSION = '38 (Dec 5, 2026)';
+const APP_VERSION = '39 (Dec 5, 2026)';
 const norm = s => String(s || '').toLowerCase().replace(/[,.]|\b(inc|llc|ltd|corp|corporation|co|company|technologies|technology)\b/g, '').replace(/\s+/g, ' ').trim();
 const fmt = d => { if (/^\d{4}-\d\d$/.test(String(d))) return new Date(d + '-15T12:00:00').toLocaleDateString(undefined, { month: 'short', year: 'numeric' }); const t = /^\d{4}-\d\d-\d\d$/.test(String(d)) ? new Date(d + 'T12:00:00') : new Date(d); return isNaN(t) ? '' : t.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }); };
 const days = d => (Date.now() - new Date(d).getTime()) / 864e5;
@@ -529,7 +529,7 @@ async function makeThumb(f) {
   let cv;
   if (/pdf/.test(f.type)) {
     await ensurePdfjs();
-    const doc = await window.pdfjsLib.getDocument({ data: await f.blob.arrayBuffer() }).promise, pg = await doc.getPage(1);
+    const doc = await openPdf(f.blob), pg = await doc.getPage(1);
     const b0 = pg.getViewport({ scale: 1 }); const vp = pg.getViewport({ scale: Math.min(3, 1600 / b0.width, Math.sqrt(4.5e6 / (b0.width * b0.height))) }); cv = document.createElement('canvas'); cv.width = vp.width; cv.height = vp.height;
     const cx = cv.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, cv.width, cv.height); await pg.render({ canvasContext: cx, viewport: vp }).promise;
   } else {
@@ -623,7 +623,7 @@ async function renderPdfPages(f, url) {
   const tok = ++pdfViewTok, box = $('#pdfpages');
   try {
     await ensurePdfjs();
-    const doc = await window.pdfjsLib.getDocument({ data: new Uint8Array(await f.blob.arrayBuffer()), isEvalSupported: false, stopAtErrors: false }).promise; if (tok !== pdfViewTok) return;
+    const doc = await openPdf(f.blob); if (tok !== pdfViewTok) return;
     box.innerHTML = ''; const n = doc.numPages, fitW = Math.min((box.clientWidth || 800) - 24, 1100);
     const lab = document.createElement('div'); lab.className = 'hint'; lab.style.cssText = 'color:#ddd;text-align:center;margin-bottom:8px'; lab.textContent = `${n} page${n === 1 ? '' : 's'} · pinch or use − + to zoom`; box.append(lab);
     PV = { tok, doc, z: 1, fitW, pages: [], fid: f.id };
@@ -756,9 +756,11 @@ async function ensurePdfjs() {
   if (!pdfReady) pdfReady = (async () => { const m = await import(new URL('pdfjs.min.mjs', location.href).href); m.GlobalWorkerOptions.workerSrc = new URL('pdfjs.worker.min.mjs', location.href).href; window.pdfjsLib = m; })();
   try { await pdfReady; } catch (e) { pdfReady = null; throw e; }
 }
+const PDF_OPTS = () => { const u = p => new URL(p, location.href).href; return { wasmUrl: u('pdfjs/wasm/'), standardFontDataUrl: u('pdfjs/standard_fonts/'), cMapUrl: u('pdfjs/cmaps/'), cMapPacked: true, iccUrl: u('pdfjs/iccs/'), isEvalSupported: false, stopAtErrors: false }; };
+async function openPdf(blob) { await ensurePdfjs(); return window.pdfjsLib.getDocument({ data: new Uint8Array(await blob.arrayBuffer()), ...PDF_OPTS() }).promise; }
 async function pdfText(file) {
   await ensurePdfjs();
-  const doc = await window.pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise; let text = '';
+  const doc = await openPdf(file); let text = '';
   for (let i = 1; i <= Math.min(doc.numPages, 20); i++) { const tc = await (await doc.getPage(i)).getTextContent(); text += tc.items.map(x => x.str).join(' ') + '\n'; }
   return text;
 }
