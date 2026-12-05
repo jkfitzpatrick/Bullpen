@@ -313,6 +313,14 @@ tr.click{cursor:pointer}
     <p class="hint">Penalties of more than $150,000 that the Occupational Safety and Health Administration (OSHA) announced in the last 90 days, taken from U.S. Department of Labor news releases. Most are proposed penalties, which employers can contest. Refreshing searches the web (roughly 50¢–$1 on your Claude API key).</p>
     <div class="chips" id="oshasort" style="margin:6px 0 12px"><button class="chip on" data-osort="date">Newest first</button><button class="chip" data-osort="amount">Largest first</button><button class="chip" data-osort="training">Training cited first</button></div>
     <div id="oshalist"></div>
+    <div class="panel" style="margin-top:28px">
+      <h3 style="margin-top:0">Industry impact report</h3>
+      <p class="hint">One-time research for an industry: OSHA inspections, penalties and injury rates, what one incident costs by category (penalties, medical, lost productivity, rehiring, retraining, legal, equipment, insurance), a state heat map, and, if you give a workforce size, your client’s expected yearly cost of inaction. About $1–3 on your Claude API key. Send it as its own PDF or attach it to a client brief.</p>
+      <div class="cols2"><div><label class="l" for="orind">Industry</label><input class="f" id="orind" placeholder="e.g. electrical contractors"></div><div><label class="l" for="oryears">Years</label><select class="f" id="oryears"><option value="3">Last 3 years</option><option value="5" selected>Last 5 years</option><option value="10">Last 10 years</option></select></div></div>
+      <div class="cols2"><div><label class="l" for="orclient">Client (optional)</label><input class="f" id="orclient" placeholder="e.g. Ridgeway Electric"></div><div><label class="l" for="orwork">Client workforce size (optional)</label><input class="f" id="orwork" inputmode="numeric" placeholder="e.g. 250"></div></div>
+      <div class="sacts" style="margin-top:10px"><button class="btn lime" data-act="orgo">Generate report</button><span class="hint" id="orst"></span></div>
+      <h4>Saved reports</h4><div id="orlist"></div>
+    </div>
   </section>
   <section class="sec" id="v-files" hidden>
     <div class="bar"><h2 style="font-size:36px">Files</h2><span class="hint" id="fcount"></span></div>

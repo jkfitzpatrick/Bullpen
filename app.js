@@ -8,7 +8,7 @@ const safeUrl = u => { u = String(u || '').trim(); if (u && !/^[a-z]+:/i.test(u)
 const link = (u, t) => { const s = safeUrl(u); return s ? `<a href="${esc(s)}" target="_blank" rel="noopener">${esc(t || s.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, ''))}</a>` : esc(t || u || ''); };
 const now = () => new Date().toISOString();
 const uid = s => (String(s || 'x').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'x') + '-' + Math.random().toString(36).slice(2, 7);
-const APP_VERSION = '48 (Dec 5, 2026)';
+const APP_VERSION = '49 (Dec 5, 2026)';
 const norm = s => String(s || '').toLowerCase().replace(/[,.]|\b(inc|llc|ltd|corp|corporation|co|company|technologies|technology)\b/g, '').replace(/\s+/g, ' ').trim();
 const fmt = d => { if (/^\d{4}-\d\d$/.test(String(d))) return new Date(d + '-15T12:00:00').toLocaleDateString(undefined, { month: 'short', year: 'numeric' }); const t = /^\d{4}-\d\d-\d\d$/.test(String(d)) ? new Date(d + 'T12:00:00') : new Date(d); return isNaN(t) ? '' : t.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }); };
 const days = d => (Date.now() - new Date(d).getTime()) / 864e5;
@@ -113,7 +113,7 @@ function route() {
   if (S.open || S.openP) closeAll();
   if (S.view === 'settings') fillSettings();
   if (S.view === 'add') addModeNote();
-  if (S.view === 'osha') renderOsha();
+  if (S.view === 'osha') { renderOsha(); renderOshaReports(); }
   render(); scrollTo(0, 0);
 }
 addEventListener('hashchange', route);
@@ -836,6 +836,117 @@ function setMini(on) { $('#mast').classList.toggle('mini', on); const t = $('#ma
 $('#masttog').addEventListener('click', () => setMini(!$('#mast').classList.contains('mini')));
 try { if (localStorage.getItem('bpMini')) setMini(true); } catch {}
 $('#oshasort').addEventListener('click', e => { const b = e.target.closest('[data-osort]'); if (!b) return; S.oshaSort = b.dataset.osort; renderOsha(); });
+
+/* ---------- OSHA impact report: an industry's record, the cost of one incident by category, cost of inaction ---------- */
+const TILE_US = { AK: [0, 0], ME: [11, 0], VT: [10, 1], NH: [11, 1], WA: [1, 2], ID: [2, 2], MT: [3, 2], ND: [4, 2], MN: [5, 2], IL: [6, 2], WI: [7, 2], MI: [8, 2], NY: [9, 2], RI: [10, 2], MA: [11, 2], OR: [1, 3], NV: [2, 3], WY: [3, 3], SD: [4, 3], IA: [5, 3], IN: [6, 3], OH: [7, 3], PA: [8, 3], NJ: [9, 3], CT: [10, 3], CA: [1, 4], UT: [2, 4], CO: [3, 4], NE: [4, 4], MO: [5, 4], KY: [6, 4], WV: [7, 4], VA: [8, 4], MD: [9, 4], DE: [10, 4], AZ: [2, 5], NM: [3, 5], KS: [4, 5], AR: [5, 5], TN: [6, 5], NC: [7, 5], SC: [8, 5], DC: [9, 5], OK: [4, 6], LA: [5, 6], MS: [6, 6], AL: [7, 6], GA: [8, 6], HI: [0, 7], TX: [4, 7], FL: [9, 7] };
+const OSHA_CATS = ['OSHA penalties', 'Medical care and workers’ compensation', 'Lost productivity and downtime', 'Rehiring (recruiting and onboarding)', 'Retraining', 'Investigation, legal and administration', 'Equipment and property damage', 'Insurance premium increases'];
+function oshaReports() { return (S.meta.oshaReports || []).slice().sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))); }
+function oshaModel(r) {
+  const d = r.data || {}, cats = (d.costs?.categories || []).filter(c => Number(c.perIncident) > 0);
+  const perInc = cats.reduce((t, c) => t + Number(c.perIncident), 0);
+  const rate = Number(d.metrics?.recordableRate) || 0, n = Number(r.workforce) || 0;
+  const incPerYear = n && rate ? rate * n / 100 : 0;
+  return { cats, perInc, rate, n, incPerYear, annual: incPerYear * perInc, years: Number(r.years) || 5 };
+}
+async function researchOshaReport(industry, years) {
+  const to = new Date().getFullYear() - 1, from = to - years + 1;
+  const prompt = `Research workplace safety in the ${industry} industry in the United States for ${from} through ${to}, for a client-facing "cost of inaction" report on training.
+Use official sources first: the Occupational Safety and Health Administration (OSHA) enforcement data and news releases, the Bureau of Labor Statistics (BLS) Survey of Occupational Injuries and Illnesses and Census of Fatal Occupational Injuries, OSHA's "Safety Pays" estimator, the National Safety Council, and reputable industry studies. Search as many times as you need.
+Reply with only JSON in this shape (numbers as plain numbers, no $ or commas; leave out anything you could not source):
+{"industry":"name as you'd title it","naics":"NAICS code(s) you used, e.g. 2382 / 238210","period":"${from}–${to}",
+"summary":"3-4 sentences for a business reader on the safety record and what it costs",
+"metrics":{"inspections":n,"violations":n,"totalPenalties":n,"avgPenaltyPerInspection":n,"avgPenaltyPerViolation":n,"fatalities":n,"recordableRate":n,"dartRate":n,"metricsNote":"which years and sources each figure covers"},
+"largest":[{"employer":"","amount":n,"year":n,"what":"one line","url":""}],
+"topStandards":[{"standard":"e.g. 1926.501","name":"plain-English name","why":"one line"}],
+"costs":{"basis":"2-3 sentences on how the per-incident costs were estimated","categories":[{"name":"one of: ${OSHA_CATS.join(' | ')}","perIncident":n,"basis":"one line: how this number was derived","source":"publication","url":""}]},
+"states":{"metric":"what the map shows, e.g. fatal injuries in this industry ${from}–${to} (BLS)","values":{"TX":n,"CA":n}},
+"sources":[{"title":"","url":""}]}
+Rules: every number must come from a source or be a clearly derived estimate (say how in "basis"). Per-incident costs are averages for one recordable injury in this industry: include all eight categories where you can support them. recordableRate is total recordable cases per 100 full-time workers per year. Give state values for as many states as the source covers. Spell out every abbreviation the first time it appears in any text field, followed by the abbreviation in brackets.`;
+  return parseJSON(await claudeSearch({ model: S.settings.model, system: 'You are a careful occupational safety research analyst. Report only figures found in sources, and label estimates as estimates.', prompt, maxUses: 20, max_tokens: 12000, fetchPages: true }));
+}
+function renderOshaReports() {
+  const el = $('#orlist'); if (!el) return; const rs = oshaReports();
+  el.innerHTML = rs.length ? rs.map(r => { const m = oshaModel(r), d = r.data || {}; return `<div class="item" style="display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap"><div><b>${esc(d.industry || r.industry)}</b> · ${esc(d.period || '')}${r.client ? ' · for ' + esc(r.client) : ''}<div class="hint">${m.perInc ? `About ${money(m.perInc)} per recordable incident` : ''}${m.annual ? ` · about ${money(m.annual)} a year for ${m.n.toLocaleString('en-US')} workers` : ''} · made ${esc(fmt(r.createdAt))}</div></div><div class="sacts" style="margin:0"><button class="btn sm" data-act="orpdf" data-id="${esc(r.id)}">Create PDF</button><button class="btn ghost sm" data-act="ordel" data-id="${esc(r.id)}">Delete</button></div></div>`; }).join('') : '<p class="hint">No reports yet.</p>';
+}
+async function buildOshaReportPdf(r, BR = null) {
+  await needPdfLib(); const { PDFDocument, StandardFonts, rgb, PDFString } = window.PDFLib;
+  const d = r.data || {}, m = oshaModel(r), doc = await PDFDocument.create();
+  doc.setTitle(`Cost of inaction: ${d.industry || r.industry}`); doc.setAuthor(BR ? (BR.org || '') : 'LimeOwl Training Technologies, LLC'); doc.setProducer('LimeOwl Training Technologies, LLC (The Bullpen)');
+  const R = await doc.embedFont(StandardFonts.Helvetica), B = await doc.embedFont(StandardFonts.HelveticaBold);
+  let logo = null; const blf = BR?.logoId && S.files.find(x => x.id === BR.logoId);
+  if (blf) { try { logo = await doc.embedPng(await imgToPng(blf.blob, 700)); } catch {} } else if (!BR) logo = await doc.embedJpg(new Uint8Array(await (await fetch('limeowl-logo.jpg')).arrayBuffer()));
+  const W = 612, H = 792, M = 44, CW = W - 2 * M, col = a => rgb(a[0], a[1], a[2]);
+  const ok = new Map(); const safe = (t, f = R) => [...String(t ?? '')].map(ch => { const k = ch + (f === B ? 'b' : 'r'); if (!ok.has(k)) { try { f.widthOfTextAtSize(ch, 10); ok.set(k, 1); } catch { ok.set(k, 0); } } return ok.get(k) ? ch : ''; }).join('');
+  const wrapL = (t, f, size, maxW) => { const out = []; let line = ''; for (const w of safe(t, f).split(/\s+/)) { const tt = line ? line + ' ' + w : w; if (f.widthOfTextAtSize(tt, size) > maxW && line) { out.push(line); line = w; } else line = tt; } if (line) out.push(line); return out; };
+  let page, y; const pages = [];
+  const T = (t, x, top, size, f = R, c = C.ink) => page.drawText(safe(t, f), { x, y: H - top - size * 0.8, size, font: f, color: col(c) });
+  const P = (t, x, top, size, maxW, lh, f = R, c = C.ink) => { const ls = wrapL(t, f, size, maxW); ls.forEach((l, i) => page.drawText(l, { x, y: H - top - i * lh - size * 0.8, size, font: f, color: col(c) })); return top + ls.length * lh; };
+  const box = (x, top, w, h, c) => page.drawRectangle({ x, y: H - top - h, width: w, height: h, color: col(c) });
+  const addLink = (x, top, w, h, url) => { const a = doc.context.register(doc.context.obj({ Type: 'Annot', Subtype: 'Link', Rect: [x, H - top - h, x + w, H - top], Border: [0, 0, 0], A: { Type: 'Action', S: 'URI', URI: PDFString.of(url) } })); page.node.addAnnot(a); };
+  const newPage = () => { page = doc.addPage([W, H]); pages.push(page); box(0, 0, W, 8, C.lime); y = 34; };
+  const ensure = h => { if (y + h > H - 50) newPage(); };
+  const head = t => { ensure(40); T(t, M, y, 13, B); y += 22; };
+  // cover band
+  page = doc.addPage([W, H]); pages.push(page);
+  box(0, 0, W, 150, C.char); box(0, 150, W, 4, C.lime);
+  if (logo) { const s = Math.min(130 / logo.width, 100 / logo.height), w = logo.width * s, h = logo.height * s; if (BR) box(W - M - w - 8, 25 - 8 + (100 - h) / 2, w + 16, h + 16, C.white); page.drawImage(logo, { x: W - M - w, y: H - 25 - (100 - h) / 2 - h, width: w, height: h }); }
+  T('COST OF INACTION · OSHA IMPACT REPORT', M, 26, 8, B, C.lime);
+  T([r.client ? `Prepared for ${r.client}` : '', d.period, new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })].filter(Boolean).join(' · '), M, 42, 9, R, C.light);
+  P(`Workplace incidents in the ${d.industry || r.industry} industry: what they cost`, M, 62, 21, CW - 150, 24, B, C.white);
+  y = 172;
+  if (d.summary) { y = P(d.summary, M, y, 10.5, CW, 14.5) + 12; }
+  // key numbers
+  const mt = d.metrics || {}, nums = [[mt.totalPenalties, 'in OSHA penalties', 1], [mt.avgPenaltyPerInspection, 'average penalty per inspection', 1], [mt.inspections, 'OSHA inspections', 0], [mt.fatalities, 'workers killed', 0], [mt.recordableRate, 'recordable injuries per 100 workers a year', 2]].filter(x => Number(x[0]) > 0);
+  if (nums.length) { ensure(64); const bw = CW / nums.length; nums.forEach(([v, l, kind], i) => { const x = M + i * bw; if (i) box(x, y, 0.7, 48, C.rule); T(kind === 1 ? money(v) : kind === 2 ? String(v) : Number(v).toLocaleString('en-US'), x + (i ? 10 : 0), y + 4, 17, B, i === 0 ? C.green : C.ink); P(l, x + (i ? 10 : 0), y + 26, 7.5, bw - 16, 9.5, R, C.mute); }); y += 58; if (mt.metricsNote) { y = P(mt.metricsNote, M, y, 7, CW, 9, R, C.mute) + 8; } }
+  // one incident by category
+  if (m.cats.length) {
+    head(`What one recordable incident costs: about ${money(m.perInc)}`);
+    const maxV = Math.max(...m.cats.map(c => +c.perIncident)), labW = 190, barW = CW - labW - 80;
+    for (const c of m.cats.slice().sort((a, b) => b.perIncident - a.perIncident)) { const bl = wrapL(c.basis || '', R, 7, barW + 70); ensure(20 + bl.length * 8.5); P(c.name, M, y, 9, labW - 8, 11, B); const w = Math.max(2, barW * c.perIncident / maxV); box(M + labW, y, w, 11, C.lime); T(money(c.perIncident), M + labW + w + 6, y + 1, 9, B); y += 14; bl.forEach(l => { T(l, M + labW, y, 7, R, C.mute); y += 8.5; }); y += 6; }
+    if (d.costs?.basis) { ensure(30); y = P(d.costs.basis, M, y, 7.5, CW, 9.5, R, C.mute) + 10; }
+  }
+  // the client's cost of inaction
+  if (m.annual) {
+    ensure(110 + m.cats.length * 13 + 30); const yy = y; box(M, yy, CW, 4, C.lime); y += 14;
+    T(`For ${r.client || 'your organization'}: ${m.n.toLocaleString('en-US')} workers`, M, y, 13, B); y += 20;
+    y = P(`At the industry rate of ${m.rate} recordable injuries per 100 workers a year, expect about ${m.incPerYear.toFixed(1)} incidents a year. Without action, that is about ${money(m.annual)} a year, or ${money(m.annual * m.years)} over ${m.years} years.`, M, y, 10, CW, 13.5) + 8;
+    const c1 = M + 270, c2 = M + 380; T('Category', M, y, 8, B, C.mute); T('Per year', c1, y, 8, B, C.mute); T(`Over ${m.years} years`, c2, y, 8, B, C.mute); y += 13;
+    for (const c of m.cats) { ensure(14); T(c.name, M, y, 9); T(money(c.perIncident * m.incPerYear), c1, y, 9); T(money(c.perIncident * m.incPerYear * m.years), c2, y, 9); y += 13; }
+    box(M, y, CW, 0.7, C.rule); y += 5; T('Total', M, y, 9.5, B); T(money(m.annual), c1, y, 9.5, B); T(money(m.annual * m.years), c2, y, 9.5, B); y += 22;
+  }
+  // heat map
+  const vals = d.states?.values || {}, ks = Object.keys(vals).filter(k => TILE_US[k] && Number(vals[k]) >= 0);
+  if (ks.length >= 5) {
+    head('Where incidents happen'); if (d.states.metric) { y = P(d.states.metric, M, y - 6, 8, CW, 10, R, C.mute) + 6; }
+    const ts = 30, gap = 3, mapW = 12 * (ts + gap), x0 = M + (CW - mapW) / 2; ensure(8 * (ts + gap) + 40);
+    const max = Math.max(...ks.map(k => +vals[k])) || 1, mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
+    for (const [st, [cx, cy]] of Object.entries(TILE_US)) { const v = vals[st], has = v !== undefined && v !== null && v !== ''; const t = has ? Math.sqrt(+v / max) : 0; const fill = has ? mix(C.pale, C.green, t) : [0.92, 0.92, 0.92]; const x = x0 + cx * (ts + gap), top = y + cy * (ts + gap); box(x, top, ts, ts, fill); const dark = has && t > 0.55; T(st, x + 3, top + 3, 7.5, B, dark ? C.white : C.ink); if (has) T(Number(v).toLocaleString('en-US'), x + 3, top + 16, 7, R, dark ? C.white : C.mute); }
+    y += 8 * (ts + gap) + 6; T('Lighter = fewer, darker = more. Grey = no data.', x0, y, 7, R, C.mute); y += 16;
+  }
+  // largest penalties and most-cited standards
+  const lg = (d.largest || []).filter(x => x.employer && x.amount).slice(0, 6);
+  if (lg.length) { head('Largest OSHA penalties in the period'); for (const x of lg) { const ls = wrapL(`${x.employer}${x.year ? ' (' + x.year + ')' : ''}: ${x.what || ''}`, R, 9, CW - 100); ensure(ls.length * 11.5 + 6); T(money(x.amount), M, y, 10, B, C.green); const u = safeUrl(x.url); ls.forEach((l, i) => page.drawText(l, { x: M + 100, y: H - y - i * 11.5 - 7.2, size: 9, font: R, color: col(C.ink) })); if (u) addLink(M + 100, y - 1, CW - 100, ls.length * 11.5, u); y += ls.length * 11.5 + 6; } y += 6; }
+  const ts2 = (d.topStandards || []).slice(0, 6);
+  if (ts2.length) { head('Most-cited OSHA standards'); for (const x of ts2) { const ls = wrapL(`${x.name || ''}${x.why ? ': ' + x.why : ''}`, R, 9, CW - 100); ensure(ls.length * 11.5 + 6); T(x.standard || '', M, y, 9.5, B); ls.forEach((l, i) => page.drawText(l, { x: M + 100, y: H - y - i * 11.5 - 7.2, size: 9, font: R, color: col(C.ink) })); y += ls.length * 11.5 + 6; } y += 6; }
+  // method and sources
+  const src = []; const seen = new Set(); for (const s2 of [...(d.sources || []), ...(d.costs?.categories || []).map(c => ({ title: c.source, url: c.url }))]) { const u = safeUrl(s2.url); if (!u || seen.has(u)) continue; seen.add(u); src.push({ t: String(s2.title || u.replace(/^https?:\/\/(www\.)?/, '').split('/')[0]).slice(0, 90), u }); }
+  head('Method and sources'); y = P(`Figures come from the sources below for ${d.period || 'the period shown'}${d.naics ? ` (industry codes ${d.naics})` : ''}. Per-incident costs are averages and estimates, not quotes; a specific employer's costs depend on the injury, wages, insurance and location. OSHA penalties are often proposed amounts, which employers can contest.`, M, y, 8, CW, 10.5, R, C.mute) + 6;
+  for (const s2 of src.slice(0, 18)) { ensure(12); const ls = wrapL(s2.t, R, 7.5, CW); T(ls[0], M, y, 7.5, R, C.green); addLink(M, y - 1, Math.min(CW, R.widthOfTextAtSize(ls[0], 7.5)), 10, s2.u); y += 10.5; }
+  pages.forEach((p2, i) => { p2.drawRectangle({ x: M, y: 34, width: CW, height: 0.6, color: col(C.rule) }); p2.drawText(safe(BR ? `${BR.org || ''} · Prepared with public data` : 'LimeOwl Training Technologies, LLC · Prepared with public data. Green links open the sources.'), { x: M, y: 22, size: 7, font: R, color: col(C.mute) }); });
+  return await doc.save();
+}
+document.addEventListener('click', async e => {
+  const t = e.target.closest('[data-act]'); if (!t) return; const a = t.dataset.act, id = t.dataset.id;
+  if (a === 'orgo') { const ind = $('#orind').value.trim(); if (!ind) { toast('Type an industry first.'); return; } if (!hasKey()) { toast('Add your Claude API key in Settings first.'); return; }
+    t.disabled = true; const st = $('#orst'); st.textContent = 'Researching… this takes 2–4 minutes. Keep the app open.';
+    try { const years = +$('#oryears').value || 5, data = await researchOshaReport(ind, years); if (!data || !data.industry) throw new Error('no usable answer came back');
+      const r = { id: uid('osha'), industry: ind, years, workforce: Number(String($('#orwork').value).replace(/[^0-9]/g, '')) || 0, client: $('#orclient').value.trim(), createdAt: now(), data };
+      await setMeta('oshaReports', [r, ...(S.meta.oshaReports || [])]); st.textContent = 'Done. Create the PDF below, or attach it to a client brief.'; renderOshaReports(); }
+    catch (err) { st.textContent = 'Couldn’t finish: ' + err.message; } finally { t.disabled = false; } }
+  if (a === 'orpdf') { const r = (S.meta.oshaReports || []).find(x => x.id === id); if (!r) return; t.disabled = true; try { const bytes = await buildOshaReportPdf(r); const name = `OSHA impact report - ${r.data?.industry || r.industry}${r.client ? ' - ' + r.client : ''}.pdf`.replace(/[^\w\- .&]+/g, ''); const file = new File([bytes], name, { type: 'application/pdf' }); const fid = 'pdf-osha-' + Date.now(); S.files.push({ id: fid, name, type: 'application/pdf', size: bytes.length, at: now(), blob: file, companyId: '' }); viewFile(fid); } finally { t.disabled = false; } }
+  if (a === 'ordel') { if (!confirm('Delete this report?')) return; await setMeta('oshaReports', (S.meta.oshaReports || []).filter(x => x.id !== id)); renderOshaReports(); }
+});
+
 async function pdfText(file) {
   await ensurePdfjs();
   const doc = await openPdf(file); let text = '';
@@ -1270,6 +1381,7 @@ function editorHtml(b) {
   <h4 style="margin:22px 0 6px">Questions for the client</h4>
   ${[0, 1].map(i => `<input class="f" name="q_${i}" value="${esc(d.questions[i] || '')}" style="margin-bottom:8px">`).join('')}
   <label class="l">Your next steps (optional: leave blank to leave the section out)</label><textarea class="f" name="steps">${esc(d.steps)}</textarea>
+  <label class="l">Attach an OSHA impact report (optional, added at the end of the brief)</label><select class="f" name="oshaReport"><option value="">None</option>${oshaReports().map(r => `<option value="${esc(r.id)}" ${d.oshaReportId === r.id ? 'selected' : ''}>${esc((r.data?.industry || r.industry) + ' · ' + (r.data?.period || '') + (r.client ? ' · ' + r.client : ''))}</option>`).join('')}</select>${oshaReports().length ? '' : '<div class="hint">Make one on the OSHA fines tab first.</div>'}
   ${brandHtml(b)}
   </form>
   <div class="sacts" style="margin-top:16px"><button class="btn lime" data-act="bpdf" data-id="${esc(b.id)}">Create PDF</button><button class="btn ghost sm" data-act="bdel" data-id="${esc(b.id)}">Delete brief</button></div></div>`;
@@ -1293,6 +1405,7 @@ function readBriefForm() {
     gotchas: String(o.gotchas || '').split('\n').map(x => x.trim()).filter(Boolean).slice(0, 6),
     considered: (b.data.considered || []).map((c, k) => ({ ...c, include: f[`cinc_${k}`]?.checked ?? c.include, reason: (o[`creason_${k}`] ?? c.reason).trim() })),
     candidates: b.data.candidates.map((c, i) => ({ ...c, why: (o[`why_${i}`] ?? c.why ?? '').trim(), include: f[`inc_${i}`]?.checked ?? c.include, lead: f[`lead_${i}`]?.checked ?? c.lead, layer: o[`layer_${i}`] ?? c.layer, location: (o[`loc_${i}`] ?? c.location).trim(), what: (o[`what_${i}`] ?? c.what).trim(), standout: (o[`stand_${i}`] ?? c.standout).trim() })) };
+  d.oshaReportId = o.oshaReport !== undefined ? o.oshaReport : (b.data.oshaReportId || '');
   const brand = o.bb_org === undefined ? b.brand : { ...brandOf(b), on: !!f.bb_on?.checked, org: o.bb_org.trim(), primary: o.bb_p, accent: o.bb_a, poc: { name: o.bb_pn.trim(), title: o.bb_pt.trim(), email: o.bb_pe.trim(), phone: o.bb_ph.trim() } };
   return { ...b, client: o.client.trim(), consent: { given: !!f.consent?.checked, date: o.meetdate || b.consent?.date || '' }, data: d, brand };
 }
@@ -1579,6 +1692,8 @@ async function buildBriefPdfInner(b, BR) {
     raw = false;
   }
   b._also = alsoC.map(c => ({ name: c.name, companyId: c.companyId }));
+  { const orp = d.oshaReportId && (S.meta.oshaReports || []).find(x => x.id === d.oshaReportId);
+    if (orp) { try { const src = await PDFDocument.load(await buildOshaReportPdf({ ...orp, client: orp.client || d.preparedFor || b.client }, BR)); for (const pg of await doc.copyPages(src, src.getPageIndices())) { doc.addPage(pg); pages.push(pg); } } catch {} } }
   form.updateFieldAppearances(R);
   // footers
   pages.forEach((p, i) => { rect(p, M, H - 34, CW, 0.6, C.rule); const left = (BR ? [BR.org || b.client, poc && 'Questions: ' + poc] : ['LimeOwl Training Technologies, LLC', owner]).filter(Boolean).join(' · ') + ' · No pricing in this brief'; para(p, left, M, H - 28, 7.5, CW - 70, 10, C.mute); const r = `Page ${i + 1} of ${pages.length}`; T(p, r, W - M - R.widthOfTextAtSize(r, 7.5), H - 28, 7.5, R, C.mute); });
