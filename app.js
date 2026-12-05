@@ -8,7 +8,7 @@ const safeUrl = u => { u = String(u || '').trim(); if (u && !/^[a-z]+:/i.test(u)
 const link = (u, t) => { const s = safeUrl(u); return s ? `<a href="${esc(s)}" target="_blank" rel="noopener">${esc(t || s.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, ''))}</a>` : esc(t || u || ''); };
 const now = () => new Date().toISOString();
 const uid = s => (String(s || 'x').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'x') + '-' + Math.random().toString(36).slice(2, 7);
-const APP_VERSION = '35 (Dec 5, 2026)';
+const APP_VERSION = '36 (Dec 5, 2026)';
 const norm = s => String(s || '').toLowerCase().replace(/[,.]|\b(inc|llc|ltd|corp|corporation|co|company|technologies|technology)\b/g, '').replace(/\s+/g, ' ').trim();
 const fmt = d => { if (/^\d{4}-\d\d$/.test(String(d))) return new Date(d + '-15T12:00:00').toLocaleDateString(undefined, { month: 'short', year: 'numeric' }); const t = /^\d{4}-\d\d-\d\d$/.test(String(d)) ? new Date(d + 'T12:00:00') : new Date(d); return isNaN(t) ? '' : t.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }); };
 const days = d => (Date.now() - new Date(d).getTime()) / 864e5;
@@ -608,8 +608,8 @@ async function storeFile(file, companyId, name, extra = {}) {
 let viewUrl = null;
 function viewFile(id, full) {
   const f = S.files.find(x => x.id === id); if (!f) return;
-  if (f.card && f.thumb && !full) { if (viewUrl) URL.revokeObjectURL(viewUrl); viewUrl = URL.createObjectURL(f.thumb); const v = $('#viewer'); v.hidden = false;
-    v.innerHTML = `<header><b>${esc(matBase(f.name))} · business card</b><span class="sacts" style="margin:0"><button class="btn ghost sm" data-act="fullscan" data-id="${esc(f.id)}">Show the full scan</button><button class="btn ghost sm" data-act="share" data-id="${esc(f.id)}">Share / Save</button><button class="btn sm" data-act="closeview">Close</button></span></header><div class="body cardview"><img src="${viewUrl}" alt="Business card"></div>`; return; }
+  if (f.card && f.thumb && !full) { const src = thumbSrc(f); const v = $('#viewer'); v.hidden = false;
+    v.innerHTML = `<header><b>${esc(matBase(f.name))} · business card</b><span class="sacts" style="margin:0"><button class="btn ghost sm" data-act="fullscan" data-id="${esc(f.id)}">Show the full scan</button><button class="btn ghost sm" data-act="share" data-id="${esc(f.id)}">Share / Save</button><button class="btn sm" data-act="closeview">Close</button></span></header><div class="body" style="background:#3a3d42;display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box"><img src="${src}" alt="Business card" style="display:block;width:min(92vw,900px);max-width:none;height:auto;max-height:78vh;object-fit:contain;border-radius:14px;box-shadow:0 10px 40px rgba(0,0,0,.5);background:#fff"></div>`; return; }
   if (viewUrl) URL.revokeObjectURL(viewUrl); viewUrl = URL.createObjectURL(f.blob);
   const v = $('#viewer'); v.hidden = false;
   const isImg = /^image\//.test(f.type), isPdf = f.type === 'application/pdf';
@@ -631,7 +631,7 @@ async function renderPdfPages(f, url) {
       const pg = await doc.getPage(i), base = pg.getViewport({ scale: 1 }); const cv = document.createElement('canvas'); box.append(cv);
       const P = { pg, cv, bw: base.width, bh: base.height, drawn: 0, task: null }; PV.pages.push(P); await drawPdfPage(P);
     }
-  } catch { if (tok === pdfViewTok && box) box.innerHTML = `<iframe src="${url}" title="${esc(f.name)}" style="width:100%;height:100%;border:0;background:#fff"></iframe>`; }
+  } catch (e) { if (tok === pdfViewTok && box) box.innerHTML = `<div style="color:#eee;padding:30px;text-align:center"><p>This file couldn’t be drawn here (${esc(e?.message || 'unknown error')}).</p><p><button class="btn sm" data-act="share" data-id="${esc(f.id)}">Open it in another app</button></p></div>`; }
 }
 async function drawPdfPage(P) {
   const cssW = PV.fitW * PV.z, dpr = Math.min(window.devicePixelRatio || 1, 2), scale = Math.min(cssW / P.bw * dpr, 4096 / P.bw);
