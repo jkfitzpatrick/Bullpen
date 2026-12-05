@@ -8,7 +8,7 @@ const safeUrl = u => { u = String(u || '').trim(); if (u && !/^[a-z]+:/i.test(u)
 const link = (u, t) => { const s = safeUrl(u); return s ? `<a href="${esc(s)}" target="_blank" rel="noopener">${esc(t || s.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, ''))}</a>` : esc(t || u || ''); };
 const now = () => new Date().toISOString();
 const uid = s => (String(s || 'x').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'x') + '-' + Math.random().toString(36).slice(2, 7);
-const APP_VERSION = '43 (Dec 5, 2026)';
+const APP_VERSION = '44 (Dec 5, 2026)';
 const norm = s => String(s || '').toLowerCase().replace(/[,.]|\b(inc|llc|ltd|corp|corporation|co|company|technologies|technology)\b/g, '').replace(/\s+/g, ' ').trim();
 const fmt = d => { if (/^\d{4}-\d\d$/.test(String(d))) return new Date(d + '-15T12:00:00').toLocaleDateString(undefined, { month: 'short', year: 'numeric' }); const t = /^\d{4}-\d\d-\d\d$/.test(String(d)) ? new Date(d + 'T12:00:00') : new Date(d); return isNaN(t) ? '' : t.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }); };
 const days = d => (Date.now() - new Date(d).getTime()) / 864e5;
@@ -1173,7 +1173,8 @@ function editorHtml(b) {
   <p class="hint">Check everything before you send it: the facts came from your Bullpen and the web. Edits save as you go.</p>
   ${(b.reqFiles || []).length ? `<div class="sacts" style="margin:0 0 8px"><span class="hint">Built from:</span>${fileCards(b.reqFiles)}</div>` : ''}
   <form id="bform" data-id="${esc(b.id)}">
-  <div class="cols2"><div><label class="l">Client</label><input class="f" name="client" value="${esc(b.client)}"></div><div><label class="l">Title</label><input class="f" name="title" value="${esc(d.title)}"></div></div>
+  <div class="cols2"><div><label class="l">Client</label><input class="f" name="client" value="${esc(b.client)}"></div><div><label class="l">Title</label><input class="f" name="title" value="${esc(d.title)}" placeholder="Your title for the brief"></div></div>
+  <div class="cols2"><div><label class="l">Prepared for (optional)</label><input class="f" name="preparedFor" value="${esc(d.preparedFor || '')}" placeholder="e.g. Dana Whitfield, Director of Flight Training"></div><div><label class="l">Prepared by (optional)</label><input class="f" name="preparedBy" value="${esc(d.preparedBy || '')}" placeholder="e.g. Justin Fitzpatrick, LimeOwl Training Technologies"></div></div>
   <div class="cols2"><div><label class="l">Meeting date</label><input class="f" type="date" name="meetdate" value="${esc(b.consent?.date || '')}"></div><div><label class="l" style="margin-top:34px"><input type="checkbox" name="consent" ${b.consent?.given ? 'checked' : ''}> Client consented to recording (adds a small note on the title page)</label></div></div>
   <label class="l">The requirement</label><textarea class="f" name="requirement">${esc(d.requirement)}</textarea>
   <label class="l">The landscape in brief (one point per line, bold lead before a colon)</label><textarea class="f" name="landscape" style="min-height:120px">${esc(d.landscape.map(x => (x.lead ? x.lead + ': ' : '') + x.text).join('\n'))}</textarea>
@@ -1211,7 +1212,7 @@ function responseHtml(b) {
 function readBriefForm() {
   const f = $('#bform'); if (!f) return; const b = S.briefings.find(x => x.id === f.dataset.id); if (!b) return;
   const o = Object.fromEntries([...new FormData(f).entries()].map(([k, v]) => [k, String(v)]));
-  const d = { ...b.data, title: o.title.trim(), requirement: o.requirement.trim(), steps: o.steps.trim(),
+  const d = { ...b.data, preparedFor: String(o.preparedFor || '').trim(), preparedBy: String(o.preparedBy || '').trim(), title: o.title.trim() || b.data.title, requirement: o.requirement.trim(), steps: o.steps.trim(),
     landscape: o.landscape.split('\n').map(x => x.trim()).filter(Boolean).map(x => { const k = x.indexOf(':'); return k > 0 && k < 60 ? { lead: x.slice(0, k).trim(), text: x.slice(k + 1).trim() } : { lead: '', text: x }; }),
     layers: o.layers.split('\n').map(x => x.trim()).filter(Boolean).map(x => { const k = x.indexOf(':'); return k > 0 ? { name: x.slice(0, k).trim(), detail: x.slice(k + 1).trim() } : { name: x, detail: '' }; }),
     questions: [o.q_0 || '', o.q_1 || ''].map(x => x.trim()).filter(Boolean),
@@ -1275,8 +1276,9 @@ $('#bgo').addEventListener('click', async () => {
   briefCtl = new AbortController(); $('#bgo').disabled = true; $('#bgstop').hidden = false; st.textContent = 'Researching your Bullpen and the market… this takes 1–3 minutes.';
   try {
     const data = await researchBrief({ client, request, steps: $('#bgsteps').value.trim(), max: Number($('#bgmax').value) || 6, outside: $('#bgout').checked, files: rfiles });
+    const myTitle = $('#bgtitle').value.trim(); if (myTitle) data.title = myTitle; data.preparedFor = $('#bgfor').value.trim(); data.preparedBy = $('#bgby').value.trim();
     const b = await put('briefings', { id: uid('brief'), client, request, data, consent: { given: $('#bgconsent').checked, date: $('#bgmeet').value || new Date().toISOString().slice(0, 10) }, createdAt: now() });
-    $('#bgconsent').checked = false; $('#bgmeet').value = '';
+    $('#bgconsent').checked = false; $('#bgmeet').value = ''; $('#bgtitle').value = ''; $('#bgfor').value = ''; $('#bgby').value = '';
     for (const f of rfiles) { const sf = await storeFile(f, '', `Requirements - ${client || 'client'} - ${f.name}`); b.reqFiles = [...(b.reqFiles || []), sf.id]; } if (rfiles.length) await put('briefings', b);
     $('#bgfiles').value = ''; $('#bgfilelist').textContent = '';
     S.briefOpen = b.id; $('#bgreq').value = ''; $('#bgsteps').value = ''; st.textContent = 'Draft ready below. Check it, then Create PDF.'; briefsView(); $('#beditor').scrollIntoView({ behavior: 'smooth' });
@@ -1367,14 +1369,17 @@ async function buildBriefPdfInner(b, BR) {
   /* page 1 */
   page = doc.addPage([W, H]); pages.push(page);
   const titleH = paraH([{ t: d.title, f: B }], 24, CW - 175, 26.5);
-  const headH = Math.max(168, 92 + titleH + 22) + (poc ? 16 : 0);
+  const pLines = [d.preparedFor ? `Prepared for ${d.preparedFor}` : `Prepared for ${b.client || 'you'}`, d.preparedBy ? `Prepared by ${d.preparedBy}` : ''].filter(Boolean), tOff = (pLines.length - 1) * 13;
+  const headH = Math.max(168, 92 + tOff + titleH + 22) + (poc ? 16 : 0);
   rect(page, 0, 0, W, headH, C.char);
   if (BR) { if (logo) { const s = Math.min(150 / logo.width, (headH - 70) / logo.height); brandLogo(page, W - M - 7, (headH - logo.height * s) / 2, 150, headH - 70, true); } if (poc) T(page, 'Point of contact: ' + poc, M, headH - 22, 8, R, C.light); }
   else { const lw = 150, lh = lw * logo.height / logo.width; page.drawImage(logo, { x: W - M - lw, y: H - (headH - lh) / 2 - lh, width: lw, height: lh }); }
   const pill = 'PRELIMINARY PARTNER BRIEF', pw = B.widthOfTextAtSize(pill, 7.5) + 18; round(page, M, 30, pw, 17, 8.5, null, C.lime, 1.1); T(page, pill, M + 9, 35, 7.5, B, C.lime);
-  T(page, `Prepared for ${b.client || 'you'} · ${new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}`, M, 62, 9, R, C.light);
-  para(page, [{ t: d.title, f: B }], M, 80, 24, CW - 175, 26.5, C.white);
-  if (b.consent?.given) { const md = b.consent.date ? new Date(b.consent.date + 'T12:00:00') : new Date(); T(page, `Based on our meeting of ${md.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}, recorded with your consent.`, M, 80 + titleH + 8, 7.5, R, C.light); }
+  const pDate = new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
+  const fitW = (t, size, w) => { t = String(t); while (t.length > 8 && R.widthOfTextAtSize(safe(t, R), size) > w) t = t.slice(0, -2); return t; };
+  pLines.forEach((l, i) => T(page, fitW(i === pLines.length - 1 ? `${l} · ${pDate}` : l, 9, CW - 175), M, 58 + i * 13, 9, R, C.light));
+  para(page, [{ t: d.title, f: B }], M, 80 + tOff, 24, CW - 175, 26.5, C.white);
+  if (b.consent?.given) { const md = b.consent.date ? new Date(b.consent.date + 'T12:00:00') : new Date(); T(page, `Based on our meeting of ${md.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}, recorded with your consent.`, M, 80 + tOff + titleH + 8, 7.5, R, C.light); }
   rect(page, 0, headH, W, 4.5, C.lime); y = headH + 4.5;
   const stats = [[String(d.screened), 'companies screened', C.ink], [String(cands.length), 'on the shortlist', C.green], [String(d.layers.length || 1), 'capability areas', C.ink], ['RFQs next', 'pricing follows your input', C.ink]];
   stats.forEach(([n, l, c], i) => { const x = i * W / 4; if (i) rect(page, x, y, 0.8, 48, C.rule); T(page, n, (i ? x + 14 : M), y + 10, i === 3 ? 15 : 21, B, c); T(page, l, (i ? x + 14 : M), y + 34, 8, R, C.mute); });
