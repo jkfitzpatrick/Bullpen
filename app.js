@@ -614,9 +614,16 @@ function renderFiles() {
 $('#fq').addEventListener('input', e => { S.fq = e.target.value; renderFiles(); });
 document.addEventListener('change', async e => {
   if (e.target.dataset?.assign) { const f = S.files.find(x => x.id === e.target.dataset.assign), c = byId(e.target.value); if (f && c) { Object.assign(f, { companyId: c.id, event: f.event || (c.events || [])[0] || '' }); await DB.put('files', f); toast(`Attached to ${c.name}`); renderFiles(); } return; }
-  if (e.target.id !== 'fmatch') return; const fs = [...e.target.files]; let ok = 0, miss = 0;
-  for (const f of fs) { const c = companyForFile(f.name); await storeFile(f, c?.id || '', undefined, { event: c ? (c.events || [])[0] : '' }); c ? ok++ : miss++; }
-  S.files = await DB.all('files'); e.target.value = ''; toast(`${ok} attached to their companies${miss ? `; ${miss} to place by hand` : ''}`); renderFiles();
+  if (e.target.id !== 'fmatch') return; const fs = [...e.target.files]; let ok = 0, dup = 0; const miss = [];
+  const have = new Set(S.files.map(x => `${String(x.name).toLowerCase()}|${x.size || 0}`));
+  for (const f of fs) {
+    if (have.has(`${f.name.toLowerCase()}|${f.size}`)) { dup++; continue; }
+    const c = companyForFile(f.name); if (!c) { miss.push(f.name); continue; }
+    await storeFile(f, c.id, undefined, { event: (c.events || [])[0] || '' }); have.add(`${f.name.toLowerCase()}|${f.size}`); ok++;
+  }
+  S.files = await DB.all('files'); e.target.value = '';
+  $('#fmatchst').innerHTML = `<b>${ok} attached to their companies.</b>${dup ? ` ${dup} already in the Bullpen, skipped.` : ''}${miss.length ? ` ${miss.length} didn’t match any company and weren’t added:<br><span class="hint">${miss.map(esc).join(' · ')}</span><br><span class="hint">To add one of those, open its company and use “Attach”, or rename the file to the company’s name and add it again.</span>` : ''}`;
+  renderFiles();
 });
 $('#ftype').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { S.ftype = b.dataset.t; renderFiles(); } });
 $('#topask').addEventListener('submit', e => { e.preventDefault(); const v = $('#topq').value; $('#topq').value = ''; $('#topq').blur(); ask(v); });

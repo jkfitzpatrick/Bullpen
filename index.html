@@ -287,6 +287,7 @@ tr.click{cursor:pointer}
     <div class="bar"><h2 style="font-size:36px">Files</h2><span class="hint" id="fcount"></span></div>
     <input class="f" id="fq" type="search" placeholder="Search by company or file name, event, or what they advertised">
     <label class="drop" style="margin-top:10px;padding:14px">Add brochures &amp; cards: each attaches to its company by file name<input type="file" id="fmatch" multiple accept="application/pdf,image/*"></label>
+    <div class="hint" id="fmatchst" style="margin-top:6px">Select a whole folder if you like: files already in the Bullpen and files that don’t match a company are skipped.</div>
     <div class="chips" id="fevents" style="margin-top:10px"></div>
     <div class="sacts" style="margin-top:8px"><button class="btn ghost sm" id="fbulkbtn" data-act="fbulk">Tag the <span id="fbulkn">0</span> files shown</button></div>
     <div class="panel" id="fbulkbox" hidden style="margin-top:8px"><div class="hint">Search or filter first, then set an event and/or tags for every file in the list. Tags are added; the event replaces any earlier one.</div>
